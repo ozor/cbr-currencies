@@ -3,6 +3,11 @@ set -e
 
 echo "Starting Messenger Worker..."
 
+if [ ! -f vendor/autoload.php ]; then
+  echo "vendor/ is missing: run 'make composer-install' or 'docker compose run --rm composer'" >&2
+  exit 1
+fi
+
 # Инициализация транспортов (идемпотентная операция)
 php bin/console messenger:setup-transports
 

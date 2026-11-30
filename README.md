@@ -47,7 +47,7 @@ sudo chmod +x /usr/local/bin/docker-compose
 
 # Проверка
 docker --version
-docker-compose --version
+docker compose --version
 ```
 
 Перезайдите в систему для применения изменений группы.
@@ -96,13 +96,13 @@ make test
 
 ```bash
 # Сборка и запуск
-docker-compose up --build -d
+docker compose up --build -d
 
 # Прогрев кеша (явно, отдельным шагом)
-docker-compose exec app php bin/console app:cbr:warmup-rates --days=180
+docker compose exec app php bin/console app:cbr:warmup-rates --days=180
 
 # Тесты
-docker-compose exec app vendor/bin/phpunit
+docker compose exec app vendor/bin/phpunit
 ```
 
 ---
@@ -160,13 +160,13 @@ Worker забирает сообщения из очереди и прогрев
 # Прогрев за 180 дней (согласно ТЗ)
 make warmup
 # или
-docker-compose exec app php bin/console app:cbr:warmup-rates --days=180
+docker compose exec app php bin/console app:cbr:warmup-rates --days=180
 
 # Прогрев за произвольное количество дней
 make warmup-days DAYS=30
 
 # Прогрев с произвольной даты
-docker-compose exec app php bin/console app:cbr:warmup-rates 2024-01-01 --days=10
+docker compose exec app php bin/console app:cbr:warmup-rates 2024-01-01 --days=10
 ```
 
 Прогресс обработки можно наблюдать в логах worker:
@@ -182,7 +182,7 @@ make logs-worker
 ```bash
 make test
 # или
-docker-compose exec app vendor/bin/phpunit
+docker compose exec app vendor/bin/phpunit
 ```
 
 ---
@@ -193,13 +193,13 @@ docker-compose exec app vendor/bin/phpunit
 
 ```bash
 # Все проверки разом (стиль + статанализ + тесты)
-docker-compose exec app composer check
+docker compose exec app composer check
 
 # По отдельности
-docker-compose exec app composer cs-check   # проверка code style
-docker-compose exec app composer cs-fix     # автоисправление стиля
-docker-compose exec app composer stan       # PHPStan, level 8
-docker-compose exec app composer test       # PHPUnit
+docker compose exec app composer cs-check   # проверка code style
+docker compose exec app composer cs-fix     # автоисправление стиля
+docker compose exec app composer stan       # PHPStan, level 8
+docker compose exec app composer test       # PHPUnit
 ```
 
 ---

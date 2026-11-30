@@ -1,6 +1,9 @@
-version: "3.8"
-
 x-volume-root-project: &volume_root_project "./:/var/www/html"
+
+# One image for composer, app and worker: built once, reused by all three services.
+x-php-build: &php_build
+  context: .
+  dockerfile: docker/php-fpm/Dockerfile
 
 networks:
   docker:
@@ -8,11 +11,23 @@ networks:
 
 services:
 
+  # One-shot service: installs dependencies into ./vendor (bind-mounted from the host, so the IDE sees them).
+  # app and worker start only after it exits successfully.
+  composer:
+    build: *php_build
+#    image: cbr-currencies-php:local
+    volumes:
+      - *volume_root_project
+    entrypoint: ["composer"]
+    command: ["install", "--no-interaction", "--prefer-dist", "--optimize-autoloader", "--no-scripts"]
+    networks:
+      - docker
+    restart: "no"
+
   app:
     restart: always
-    build:
-      context: .
-      dockerfile: docker/php-fpm/Dockerfile
+    build: *php_build
+#    image: cbr-currencies-php:local
     volumes:
       - *volume_root_project
       - ./vendor:/var/www/html/vendor
@@ -21,7 +36,15 @@ services:
       - docker
     environment:
       PHP_IDE_CONFIG: "serverName=app"
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
     depends_on:
+      composer:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       rabbitmq:
@@ -29,17 +52,17 @@ services:
 
   worker:
     restart: always
-    build:
-      context: .
-      dockerfile: docker/php-fpm/Dockerfile
+    build: *php_build
+    image: cbr-currencies-php:local
     volumes:
       - *volume_root_project
-      - ./vendor:/var/www/html/vendor
     networks:
       - docker
     entrypoint: ["worker-entrypoint.sh"]
     command: []
     depends_on:
+      composer:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       rabbitmq:
@@ -56,7 +79,8 @@ services:
     ports:
       - "8090:80"
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
   redis:
     restart: always
