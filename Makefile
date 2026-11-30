@@ -1,6 +1,15 @@
-.PHONY: build up down restart warmup test logs-app logs-worker shell ps stan cs-check cs-fix composer-install
+.PHONY: build up build-up down restart composer-install \
+        warmup warmup-days \
+        test stan cs-check cs-fix full-check \
+        logs-app logs-worker shell ps messenger-stats failed-show failed-retry
 
+# Консольные команды, которые пишут в var/, выполняются от www-data (см. AGENTS.md).
 APP_EXEC = docker compose exec -u www-data app
+# Инструменты, которые читают или переписывают исходники (владелец — пользователь хоста), выполняются от root.
+APP_EXEC_ROOT = docker compose exec app
+
+# Количество дней для warmup-days по умолчанию: make warmup-days DAYS=30
+DAYS ?= 180
 
 # ──────────────────────────────────────────────
 #  Build & Lifecycle
@@ -8,7 +17,7 @@ APP_EXEC = docker compose exec -u www-data app
 
 ## Сборка образов
 build:
-	docker-compose build
+	docker compose build
 
 ## Запуск всего стека (без warmup)
 up:
@@ -26,7 +35,7 @@ down:
 restart:
 	docker compose restart
 
-## Установка зависимостей Composer внутри контейнера
+## Установка зависимостей Composer (одноразовый сервис composer)
 composer-install:
 	docker compose run --rm composer
 
@@ -45,27 +54,28 @@ warmup-days:
 	$(APP_EXEC) php bin/console app:cbr:warmup-rates --days=$(DAYS)
 
 # ──────────────────────────────────────────────
-#  Тесты
+#  Тесты и качество кода
 # ──────────────────────────────────────────────
 
-## Запуск PHPUnit тестов
+## Запуск PHPUnit тестов (пишет в var/cache/test — от www-data)
 test:
 	$(APP_EXEC) vendor/bin/phpunit
 
-## Run PHPStan (level 8) inside app container
+## PHPStan (level 8)
 stan:
-	$(APP_EXEC) composer stan
+	$(APP_EXEC_ROOT) composer stan
 
-## Run PHP CS Fixer (dry-run check) inside app container
+## PHP CS Fixer: проверка стиля (dry-run)
 cs-check:
-	$(APP_EXEC) composer cs-check
+	$(APP_EXEC_ROOT) composer cs-check
 
-## Run PHP CS Fixer and apply fixes inside app container
+## PHP CS Fixer: исправление стиля (переписывает исходники — только от root)
 cs-fix:
-	$(APP_EXEC) composer cs-fix
+	$(APP_EXEC_ROOT) composer cs-fix
 
+## Все проверки: статанализ + стиль + тесты
 full-check:
-	make stan cs-check test
+	$(MAKE) stan cs-check test
 
 # ──────────────────────────────────────────────
 #  Операционные команды
@@ -79,9 +89,9 @@ logs-app:
 logs-worker:
 	docker compose logs -f worker
 
-## Bash-сессия в app-контейнере
+## Bash-сессия в app-контейнере (root, для отладки)
 shell:
-	$(APP_EXEC) bash
+	$(APP_EXEC_ROOT) bash
 
 ## Статус контейнеров
 ps:

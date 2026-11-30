@@ -12,7 +12,6 @@ networks:
 services:
 
   # One-shot service: installs dependencies into ./vendor (bind-mounted from the host, so the IDE sees them).
-  # app and worker start only after it exits successfully.
   composer:
     build: *php_build
     volumes:
@@ -28,7 +27,7 @@ services:
     build: *php_build
     volumes:
       - *volume_root_project
-#      - ./docker/php-fpm/xdebug.ini:/usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini
+    # - ./docker/php-fpm/xdebug.ini:/usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini
     networks:
       - docker
     environment:
@@ -84,7 +83,7 @@ services:
     image: redis:latest
     volumes:
       - "redis-data:/data"
-# ports: removed — reachable only inside the docker network (redis:6379)
+    # ports: removed — reachable only inside the docker network (redis:6379)
     networks:
       - docker
     command: redis-server --appendonly yes
