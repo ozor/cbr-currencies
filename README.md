@@ -2,13 +2,14 @@
 
 ![CI](https://github.com/ozor/cbr-currencies/actions/workflows/ci.yml/badge.svg)
 
-Сервис для получения курсов валют и кросс-курсов с сайта Центрального Банка России (cbr.ru).
+Сервис для получения курсов валют и кросс-курсов Центрального Банка России (cbr.ru):
+Symfony 8 / PHP 8.5, кеш в Redis, асинхронный прогрев исторических данных через RabbitMQ и Symfony Messenger.
 
 ## Задача
 
 - Получение курсов и кросс-курсов ЦБ РФ
 - PHP в качестве основного языка программирования
-- Данные загружаются с http://cbr.ru
+- Данные загружаются с cbr.ru
 - Кеширование полученных данных (Redis)
 - Сбор данных за 180 предыдущих дней через консольную команду + брокер сообщений (RabbitMQ + Symfony Messenger)
 
@@ -18,36 +19,31 @@
 |------------|----------------------------------------------------|--------------|
 | `date`     | Дата курса (`Y-m-d`)                               | `2024-01-10` |
 | `code`     | Трёхбуквенный код валюты                           | `USD`, `EUR` |
-| `baseCode` | Базовая валюта (необязательно, по умолчанию `RUR`) | `JPY`        |
+| `baseCode` | Базовая валюта (необязательно, по умолчанию `RUR`) | `EUR`        |
 
 ### Выходные данные
 
-- Значение курса (с учётом базовой валюты)
-- Разница с предыдущим торговым днём
+- Курс валюты, курс базовой валюты и кросс-курс на запрошенную дату
+- Значения на предыдущий торговый день и разница с ним
 
 ---
 
 ## Предварительные требования
 
-Docker и Docker Compose должны быть установлены на вашей системе.
+Docker Engine с плагином Docker Compose v2 (команда `docker compose`).
 
 <details>
 <summary>Установка Docker на Linux (Ubuntu/Debian/Mint)</summary>
 
 ```bash
-# Установка Docker
+# Установка Docker Engine и плагина Docker Compose
 curl -fsSL https://get.docker.com -o get-docker.sh
 sudo sh get-docker.sh
 sudo usermod -aG docker $USER
 
-# Установка Docker Compose
-sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" \
-  -o /usr/local/bin/docker-compose
-sudo chmod +x /usr/local/bin/docker-compose
-
 # Проверка
 docker --version
-docker compose --version
+docker compose version
 ```
 
 Перезайдите в систему для применения изменений группы.
@@ -60,15 +56,28 @@ docker compose --version
 
 Проект разделён на три явных этапа:
 
-| Этап       | Что происходит                                                                              |
-|------------|---------------------------------------------------------------------------------------------|
-| **Build**  | Сборка Docker-образа, установка PHP-зависимостей (`composer install`)                       |
-| **Run**    | Запуск web-приложения (PHP-FPM + Nginx), worker (Messenger consumer), Redis, RabbitMQ       |
-| **Warmup** | Явная операция: диспатч сообщений в RabbitMQ → worker прогревает Redis-кеш за нужный период |
+| Этап       | Что происходит                                                                                       |
+|------------|------------------------------------------------------------------------------------------------------|
+| **Build**  | Сборка Docker-образа PHP (расширения `amqp`, `bcmath`, `intl`)                                       |
+| **Run**    | Установка зависимостей (сервис `composer`), запуск PHP-FPM + Nginx, worker (Messenger consumer), Redis, RabbitMQ |
+| **Warmup** | Явная операция: диспатч сообщений в RabbitMQ → worker прогревает Redis-кеш за нужный период          |
 
 > Warmup **не запускается автоматически при старте** — это намеренное решение.
 > API работает и без прогретого кеша (данные загружаются с cbr.ru при первом запросе).
 > Warmup — отдельный шаг для предзагрузки исторических данных.
+
+Порядок старта контейнеров:
+
+```mermaid
+flowchart LR
+    redis[(redis)] -- healthy --> app
+    rabbitmq[(rabbitmq)] -- healthy --> app
+    composer["composer<br/>composer install"] -- exit 0 --> app
+    app["app<br/>php-fpm"] -- healthy --> nginx
+    app -- healthy --> worker
+```
+
+`app` стартует, когда Redis и RabbitMQ готовы, а зависимости установлены; `nginx` и `worker` ждут, пока `app` станет `healthy`.
 
 ---
 
@@ -82,13 +91,16 @@ cd cbr-currencies
 # 2. Собрать образы и поднять стек
 make build-up
 
-# 3. Дождаться готовности контейнеров
-make ps
+# 3. Убедиться, что все сервисы запущены (composer должен завершиться с кодом 0)
+docker compose ps -a
 
-# 4. (Опционально) Прогреть кеш за 180 дней
+# 4. Проверить API
+curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD
+
+# 5. (Опционально) Прогреть кеш за 180 дней
 make warmup
 
-# 5. Запустить тесты
+# 6. Запустить тесты
 make test
 ```
 
@@ -99,10 +111,35 @@ make test
 docker compose up --build -d
 
 # Прогрев кеша (явно, отдельным шагом)
-docker compose exec app php bin/console app:cbr:warmup-rates --days=180
+docker compose exec -u www-data app php bin/console app:cbr:warmup-rates --days=180
 
 # Тесты
-docker compose exec app vendor/bin/phpunit
+docker compose exec -u www-data app vendor/bin/phpunit
+```
+
+### Порты
+
+| Сервис              | Порт по умолчанию | Переменная         |
+|---------------------|-------------------|--------------------|
+| API (nginx)         | `8090`            | `APP_HTTP_PORT`    |
+| RabbitMQ Management | `15673`           | `RABBITMQ_UI_PORT` |
+
+Redis и AMQP-порт RabbitMQ наружу не публикуются: сервисы общаются по внутренней сети Docker.
+
+Если порт занят, задайте другой через переменную окружения (она имеет приоритет над `.env`):
+
+```bash
+APP_HTTP_PORT=8091 RABBITMQ_UI_PORT=15674 make build-up
+```
+
+### Права на `var/` (Linux)
+
+Каталог проекта монтируется в контейнеры. PHP-процессы (php-fpm, worker, консольные команды) работают от `www-data`,
+поэтому при старте `app` каталог `var/` передаётся пользователю `www-data` (uid 33).
+Чтобы удалить кеш с хоста, используйте `sudo` или очистите его из контейнера:
+
+```bash
+docker compose exec -u www-data app php bin/console cache:clear
 ```
 
 ---
@@ -111,7 +148,7 @@ docker compose exec app vendor/bin/phpunit
 
 ### GET /api/v1/cbr/rates/{date}/{code}
 
-Получение курса валюты к RUR:
+Курс валюты к `RUR`:
 
 ```bash
 curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD
@@ -122,28 +159,62 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD
 Кросс-курс:
 
 ```bash
-curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/JPY
+curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 ```
 
 ### Примеры ответов
 
-**Успешный ответ:**
-```json
-{
-  "value": 89.5,
-  "diff": 0.35
-}
-```
+**Успешный ответ** (значения условные):
 
-**Ошибка:**
 ```json
 {
-  "error": {
-    "code": "rate_not_found",
-    "message": "Rate not found."
+  "date": "2024-01-10",
+  "rate": {
+    "code": "USD",
+    "value": 89.5,
+    "valuePrev": 89.15,
+    "diff": 0.35
+  },
+  "baseRate": {
+    "code": "EUR",
+    "value": 98.2,
+    "valuePrev": 97.9,
+    "diff": 0.3
+  },
+  "crossRate": {
+    "code": "USD/EUR",
+    "value": 0.9114,
+    "valuePrev": 0.9106,
+    "diff": 0.0008
   }
 }
 ```
+
+- `rate`, `baseRate` — курсы валют к рублю на дату и на предыдущий торговый день;
+- `crossRate` — стоимость одной единицы `code` в единицах `baseCode`;
+- значения округляются до 4 знаков.
+
+**Ошибка:**
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Request validation error",
+    "details": {
+      "date": "Wrong date format."
+    }
+  }
+}
+```
+
+| HTTP | `error.code`           | Когда                                    |
+|------|------------------------|------------------------------------------|
+| 400  | `validation_error`     | Неверная дата или код валюты (`details`) |
+| 404  | `rate_not_found`       | Курс или предыдущий торговый день не найден |
+| 502  | `upstream_unavailable` | cbr.ru недоступен                        |
+| 502  | `parse_error`          | Не удалось разобрать ответ cbr.ru        |
+| 500  | `internal_error`       | Прочие ошибки                            |
 
 ### Документация API (Swagger UI)
 
@@ -160,13 +231,13 @@ Worker забирает сообщения из очереди и прогрев
 # Прогрев за 180 дней (согласно ТЗ)
 make warmup
 # или
-docker compose exec app php bin/console app:cbr:warmup-rates --days=180
+docker compose exec -u www-data app php bin/console app:cbr:warmup-rates --days=180
 
 # Прогрев за произвольное количество дней
 make warmup-days DAYS=30
 
 # Прогрев с произвольной даты
-docker compose exec app php bin/console app:cbr:warmup-rates 2024-01-01 --days=10
+docker compose exec -u www-data app php bin/console app:cbr:warmup-rates 2024-01-01 --days=10
 ```
 
 Прогресс обработки можно наблюдать в логах worker:
@@ -182,113 +253,102 @@ make logs-worker
 ```bash
 make test
 # или
-docker compose exec app vendor/bin/phpunit
+docker compose exec -u www-data app vendor/bin/phpunit
 ```
+
+Тесты не обращаются к внешним сервисам: в окружении `test` Messenger использует `in-memory://`, кеш — файловую систему.
 
 ---
 
 ## Качество кода
 
-Набор команд для локальной проверки стиля, статического анализа и тестов (в контейнере):
-
 ```bash
-# Все проверки разом (стиль + статанализ + тесты)
-docker compose exec app composer check
+# Все проверки разом (статанализ + стиль + тесты)
+make full-check
 
 # По отдельности
-docker compose exec app composer cs-check   # проверка code style
-docker compose exec app composer cs-fix     # автоисправление стиля
-docker compose exec app composer stan       # PHPStan, level 8
-docker compose exec app composer test       # PHPUnit
+make stan       # PHPStan, level 8
+make cs-check   # проверка code style (php-cs-fixer, dry-run)
+make cs-fix     # автоисправление стиля
+make test       # PHPUnit
 ```
+
+CI (GitHub Actions) запускает code style, PHPStan, PHPUnit и smoke-тест Docker-стека
+(`docker compose up --wait` + запросы через nginx, проверка worker и прав на `var/`).
 
 ---
 
 ## Мониторинг и операционные команды
 
 ```bash
-# Статус контейнеров
-make ps
-
-# Логи app
-make logs-app
-
-# Логи worker
-make logs-worker
-
-# Bash в контейнере app
-make shell
-
-# Статистика Messenger
-make messenger-stats
-
-# Failed сообщения
-make failed-show
-make failed-retry
-
-# Перезапуск стека
-make restart
-
-# Остановка
-make down
+make ps               # статус контейнеров
+make logs-app         # логи app
+make logs-worker      # логи worker
+make shell            # bash в контейнере app
+make messenger-stats  # статистика очередей Messenger
+make failed-show      # failed-сообщения
+make failed-retry     # повторная обработка failed-сообщений
+make composer-install # переустановка зависимостей (docker compose run --rm composer)
+make restart          # перезапуск стека
+make down             # остановка
 ```
 
 ### RabbitMQ Management UI
 
-`http://localhost:15673` (логин/пароль из `.env`: `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS`)
+`http://localhost:15673` (порт — `RABBITMQ_UI_PORT`; логин/пароль из `.env`: `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS`)
 
 ---
 
 ## Переменные окружения
 
-Ключевые переменные описаны в `.env`. Обязательные для старта:
+Значения по умолчанию заданы в `.env` (Docker Compose использует его и для подстановки переменных в `docker-compose.yaml`).
 
-| Переменная                | Описание                |
-|---------------------------|-------------------------|
-| `REDIS_DSN`               | DSN для Redis           |
-| `MESSENGER_TRANSPORT_DSN` | DSN для RabbitMQ (AMQP) |
-| `RABBITMQ_DEFAULT_USER`   | Логин RabbitMQ          |
-| `RABBITMQ_DEFAULT_PASS`   | Пароль RabbitMQ         |
-| `RABBITMQ_ERLANG_COOKIE`  | Erlang cookie RabbitMQ  |
+| Переменная                | Описание                                     |
+|---------------------------|----------------------------------------------|
+| `APP_HTTP_PORT`           | Порт API на хосте (по умолчанию `8090`)      |
+| `RABBITMQ_UI_PORT`        | Порт RabbitMQ UI на хосте (по умолчанию `15673`) |
+| `REDIS_DSN`               | DSN для Redis                                |
+| `MESSENGER_TRANSPORT_DSN` | DSN для RabbitMQ (AMQP)                      |
+| `RABBITMQ_DEFAULT_USER`   | Логин RabbitMQ                               |
+| `RABBITMQ_DEFAULT_PASS`   | Пароль RabbitMQ                              |
+| `RABBITMQ_ERLANG_COOKIE`  | Erlang cookie RabbitMQ                       |
 
 ---
 
 ## Структура проекта
 
 ```
-├── Makefile                    # Операционные команды
-├── docker-compose.yaml         # Оркестрация контейнеров
+├── Makefile                      # Операционные команды
+├── docker-compose.yaml           # Оркестрация контейнеров
+├── .github/workflows/ci.yml      # CI: code style, PHPStan, PHPUnit, smoke-тест
 ├── docker/
-│   ├── nginx/conf.d/           # Nginx конфигурация
+│   ├── nginx/conf.d/             # Nginx конфигурация
 │   └── php-fpm/
-│       ├── Dockerfile          # Образ (включает composer install)
-│       ├── docker-entrypoint.sh  # App entrypoint: cache:clear + php-fpm
-│       └── worker-entrypoint.sh  # Worker entrypoint: setup-transports + consume
-├── config/                     # Конфигурационные файлы Symfony
+│       ├── Dockerfile            # Образ PHP-FPM
+│       ├── docker-entrypoint.sh  # App: проверка vendor, права на var/, cache:clear, php-fpm
+│       └── worker-entrypoint.sh  # Worker: проверка vendor, setup-transports, consume
+├── config/
 │   ├── packages/
-│   │   ├── messenger.yaml      # Транспорты RabbitMQ / in-memory (test)
-│   │   ├── cache.yaml          # Redis кеш
-│   │   └── framework.yaml      # HTTP клиент CBR с retry
-│   └── services.yaml           # DI: привязки интерфейсов
+│   │   ├── messenger.yaml        # Транспорты RabbitMQ / in-memory (test)
+│   │   ├── cache.yaml            # Redis кеш
+│   │   └── framework.yaml        # HTTP клиент CBR с retry
+│   └── services.yaml             # DI: привязки интерфейсов
 ├── src/
-│   ├── Command/
-│   │   └── WarmupRatesCommand.php          # app:cbr:warmup-rates
-│   ├── Controller/
-│   │   └── CbrController.php               # GET /api/v1/cbr/rates/...
-│   ├── Service/CbrRates/
-│   │   ├── CbrRatesCalculator.php          # Основная бизнес-логика
-│   │   ├── CbrRatesSupplier.php            # HTTP → cbr.ru + XML parser
-│   │   └── RateFinder.php                  # Поиск курса в snapshot
-│   ├── Infrastructure/Cache/
-│   │   └── CachedRatesProvider.php         # Redis cache layer
-│   ├── Domain/Calendar/
-│   │   └── PreviousTradingDayResolver.php  # Поиск предыдущего торгового дня
-│   ├── Messenger/
-│   │   ├── Message/WarmupRatesMessage.php
-│   │   └── MessageHandler/WarmupRatesMessageHandler.php
-│   └── Exception/                          # Иерархия исключений + ExceptionHandler
-├── tests/                      # PHPUnit тесты (unit + functional)
-└── scripts/                    # Дополнительные операционные скрипты
+│   ├── Command/                  # app:cbr:warmup-rates
+│   ├── Controller/               # GET /api/v1/cbr/rates/...
+│   ├── Service/CbrRates/         # Калькулятор, HTTP-клиент cbr.ru, XML-парсер, поиск курса
+│   ├── Infrastructure/Cache/     # CachedRatesProvider (Redis)
+│   ├── Domain/
+│   │   ├── Calendar/             # PreviousTradingDayResolver
+│   │   └── Currency/             # Value objects курсов (brick/math)
+│   ├── Messenger/                # WarmupRatesMessage + handler
+│   ├── Validator/                # Валидация запроса
+│   ├── Dto/                      # DTO запроса, ответа и данных cbr.ru
+│   └── Exception/                # Иерархия исключений + ExceptionHandler
+└── tests/
+    ├── Unit/                     # Unit-тесты
+    ├── Integration/              # Парсинг XML на фикстуре
+    └── Functional/               # WebTestCase для контроллера
 ```
 
 ---
@@ -315,7 +375,7 @@ GET /api/v1/cbr/rates/{date}/{code}/{baseCode?}
         │                      │── CbrHttpClient ─── UpstreamUnavailableException (502)
         │                      └── XmlRateParser ─── ParseRatesException (502)
         ▼
-  CbrRateDto (snapshot)
+  CbrRatesDto (snapshot)
 
 Async warmup:
   WarmupRatesCommand (app:cbr:warmup-rates --days=N)
@@ -330,15 +390,28 @@ Async warmup:
 
 ## Технологический стек
 
-| Технология        | Версия       | Роль             |
-|-------------------|--------------|------------------|
-| PHP               | 8.5          | Основной язык    |
-| Symfony           | 8.0          | Веб-фреймворк    |
-| Symfony Messenger | —            | Async pipeline   |
-| RabbitMQ          | 3-management | Брокер сообщений |
-| Redis             | latest       | Кеш (TTL 86400)  |
-| Docker / Compose  | latest       | Контейнеризация  |
-| PHPUnit           | latest       | Тестирование     |
+| Технология        | Версия                   | Роль                  |
+|-------------------|--------------------------|-----------------------|
+| PHP               | 8.5                      | Основной язык         |
+| Symfony           | 8.0                      | Веб-фреймворк         |
+| Symfony Messenger | 8.0                      | Async pipeline        |
+| brick/math        | 0.18                     | Точная десятичная арифметика |
+| RabbitMQ          | 3 (образ `3-management`) | Брокер сообщений      |
+| Redis             | образ `redis:latest`     | Кеш (TTL 86400)       |
+| Nginx             | образ `nginx:latest`     | Веб-сервер            |
+| PHPUnit           | 10.5                     | Тестирование          |
+| PHPStan           | 2 (level 8)              | Статический анализ    |
+| PHP CS Fixer      | 3                        | Code style            |
+
+---
+
+## Известные ограничения
+
+Проект в активной доработке:
+
+- кросс-курсы для валют с номиналом больше 1 (JPY, KZT, HUF и др.) рассчитываются неверно — расчёт переводится на доменную модель `src/Domain/Currency`;
+- даты в будущем не отклоняются: возвращается последний опубликованный курс;
+- неизвестные маршруты и методы возвращают `500` вместо `404`/`405`.
 
 ---
 
@@ -347,5 +420,4 @@ Async warmup:
 - [Symfony Messenger](https://symfony.com/doc/current/messenger.html)
 - [RabbitMQ Tutorials](https://www.rabbitmq.com/tutorials)
 - [Redis Documentation](https://redis.io/docs/)
-- [CBR.RU API](http://www.cbr.ru/development/)
-
+- [Сервисы ЦБ РФ для разработчиков](https://www.cbr.ru/development/)

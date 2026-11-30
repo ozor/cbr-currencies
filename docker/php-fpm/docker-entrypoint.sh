@@ -8,10 +8,13 @@ if [ ! -f vendor/autoload.php ]; then
   exit 1
 fi
 
-# Очистка кеша Symfony
-php bin/console cache:clear --no-interaction
+# var/ is bind-mounted from the host: make it writable for php-fpm workers (www-data)
+mkdir -p var/cache var/log
+chown -R www-data:www-data var
+
+# Clear cache as www-data so no root-owned files appear in var/
+su www-data -s /bin/sh -c 'php bin/console cache:clear --no-interaction'
 
 echo "Application is ready!"
 
-# Выполнить переданную команду
 exec "$@"

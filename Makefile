@@ -1,5 +1,7 @@
 .PHONY: build up down restart warmup test logs-app logs-worker shell ps stan cs-check cs-fix composer-install
 
+APP_EXEC = docker compose exec -u www-data app
+
 # ──────────────────────────────────────────────
 #  Build & Lifecycle
 # ──────────────────────────────────────────────
@@ -36,11 +38,11 @@ composer-install:
 ## Запускать вручную после старта стека.
 ## Команда диспатчит сообщения в RabbitMQ; worker обрабатывает их асинхронно.
 warmup:
-	docker compose exec app php bin/console app:cbr:warmup-rates --days=180
+	$(APP_EXEC) php bin/console app:cbr:warmup-rates --days=180
 
 ## Прогрев за произвольное количество дней: make warmup-days DAYS=30
 warmup-days:
-	docker compose exec app php bin/console app:cbr:warmup-rates --days=$(DAYS)
+	$(APP_EXEC) php bin/console app:cbr:warmup-rates --days=$(DAYS)
 
 # ──────────────────────────────────────────────
 #  Тесты
@@ -48,19 +50,19 @@ warmup-days:
 
 ## Запуск PHPUnit тестов
 test:
-	docker compose exec app vendor/bin/phpunit
+	$(APP_EXEC) vendor/bin/phpunit
 
 ## Run PHPStan (level 8) inside app container
 stan:
-	docker compose exec app composer stan
+	$(APP_EXEC) composer stan
 
 ## Run PHP CS Fixer (dry-run check) inside app container
 cs-check:
-	docker compose exec app composer cs-check
+	$(APP_EXEC) composer cs-check
 
 ## Run PHP CS Fixer and apply fixes inside app container
 cs-fix:
-	docker compose exec app composer cs-fix
+	$(APP_EXEC) composer cs-fix
 
 full-check:
 	make stan cs-check test
@@ -79,7 +81,7 @@ logs-worker:
 
 ## Bash-сессия в app-контейнере
 shell:
-	docker compose exec app bash
+	$(APP_EXEC) bash
 
 ## Статус контейнеров
 ps:
@@ -87,12 +89,12 @@ ps:
 
 ## Статус очередей Messenger
 messenger-stats:
-	docker compose exec app php bin/console messenger:stats
+	$(APP_EXEC) php bin/console messenger:stats
 
 ## Failed сообщения
 failed-show:
-	docker compose exec app php bin/console messenger:failed:show
+	$(APP_EXEC) php bin/console messenger:failed:show
 
 ## Повторная обработка failed сообщений
 failed-retry:
-	docker compose exec app php bin/console messenger:failed:retry
+	$(APP_EXEC) php bin/console messenger:failed:retry

@@ -64,11 +64,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: docker compose run --rm composer
       - run: docker compose up --build -d --wait
       - name: API responds through nginx
         run: |
           curl -fsS http://localhost:8090/api/doc > /dev/null
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8090/api/v1/cbr/rates/not-a-date/USD)
           test "$code" = "400"
+      - name: Worker is running
+        run: test -n "$(docker compose ps --status running -q worker)"
+      - name: var/ is owned by www-data
+        run: docker compose exec -T app sh -c 'test "$(stat -c %U var/cache var/log | sort -u)" = "www-data"'
       - if: failure()
         run: docker compose logs

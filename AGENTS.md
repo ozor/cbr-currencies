@@ -79,22 +79,37 @@ Each layer throws only its own category:
 
 Lifecycle: **build -> run -> warmup**.
 
-- **Build**: `make build` (`docker compose build`). The image installs dependencies at build time.
-- **Dependencies**: `vendor/` is bind-mounted from the host (`./` is mounted into `/var/www/html`) so the IDE can see it.
-  The one-shot `composer` service runs `composer install` on every `docker compose up`; `app` and `worker` start only after it
-  exits successfully (`depends_on: condition: service_completed_successfully`). Do not run `composer install` from `app` and `worker` concurrently.
+- **Build**: `make build` (`docker compose build`). `composer`, `app` and `worker` share one build config (`x-php-build` in `docker-compose.yaml`).
+- **Dependencies**: `vendor/` is bind-mounted from the host (`./` is mounted into `/var/www/html`, no separate `vendor` mount) so the IDE can see it.
+  The one-shot `composer` service runs `composer install` on every `docker compose up`; `app` starts only after it
+  exits successfully (`depends_on: condition: service_completed_successfully`). Never run `composer install` from `app` and `worker` concurrently.
   Manual reinstall: `make composer-install` (`docker compose run --rm composer`).
-- **Run stack**: `make up` / `make build-up`. `app` and `worker` also wait for Redis/RabbitMQ healthchecks; `nginx` waits for a healthy `app`.
-  API: `http://localhost:8090`, RabbitMQ UI: `http://localhost:15673`.
-- **App entrypoint** (`docker/php-fpm/docker-entrypoint.sh`): fails fast if `vendor/autoload.php` is missing, runs `cache:clear`, then `exec`s `php-fpm`.
-- **Worker entrypoint** (`docker/php-fpm/worker-entrypoint.sh`): fails fast if `vendor/autoload.php` is missing, runs `messenger:setup-transports`,
-  then `exec`s `messenger:consume async` with `--time-limit=3600 --memory-limit=256M --limit=1000`; `restart: always` restarts it.
+- **Startup order**: `redis`, `rabbitmq` (healthy) + `composer` (exit 0) -> `app` (healthy) -> `nginx`, `worker`.
+  `worker` waits for a healthy `app` so that `var/` is already owned by `www-data` and the two processes never build the container cache at the same time.
+- **Run stack**: `make up` / `make build-up`.
+- **Ports**: only two host ports are published, both configurable via `.env` or the shell environment (shell wins):
+  `APP_HTTP_PORT` (nginx, default `8090`) and `RABBITMQ_UI_PORT` (RabbitMQ Management, default `15673`).
+  Redis and AMQP are not published; services reach them inside the docker network (`redis:6379`, `rabbitmq:5672`). Do not add fixed host ports.
+- **Users and `var/` permissions**: every PHP process that writes to `var/` runs as `www-data`
+  (php-fpm workers, `worker` via `user: www-data`, console Make targets via `docker compose exec -u www-data`).
+  Only the `app` entrypoint runs as root, to hand `var/` over to `www-data` on startup. Do not run console commands as root: they create root-owned files in `var/`.
+- **App entrypoint** (`docker/php-fpm/docker-entrypoint.sh`): fails fast if `vendor/autoload.php` is missing,
+  `mkdir -p var/cache var/log`, `chown -R www-data:www-data var`, runs `cache:clear` as `www-data`, then `exec`s `php-fpm`.
+- **Worker entrypoint** (`docker/php-fpm/worker-entrypoint.sh`, runs as `www-data`): fails fast if `vendor/autoload.php` is missing,
+  runs `messenger:setup-transports`, then `exec`s `messenger:consume async` with `--time-limit=3600 --memory-limit=256M --limit=1000`;
+  `restart: always` restarts it.
 - **Warmup** (explicit, never on startup): `make warmup` (180 days) or `make warmup-days DAYS=30`,
-  or `docker compose exec app php bin/console app:cbr:warmup-rates [start-date] --days=N`. Weekends are skipped.
+  or `docker compose exec -u www-data app php bin/console app:cbr:warmup-rates [start-date] --days=N`. Weekends are skipped.
+- **Makefile conventions**: console targets use `APP_EXEC = docker compose exec -u www-data app`
+  (`warmup`, `warmup-days`, `test`, `messenger-stats`, `failed-show`, `failed-retry`).
+  `cs-fix` runs as root because it rewrites source files owned by the host user; `cs-check`, `stan` and `shell` also run as root.
+  Nested calls use `$(MAKE)`.
 - **Quality checks**: `make full-check` (stan + cs-check + test) or `docker compose exec app composer check`.
   Separately: `make stan` (PHPStan level 8, `phpstan.dist.neon`), `make cs-check` / `make cs-fix` (php-cs-fixer), `make test` (PHPUnit).
-- **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit, Docker smoke test (`docker compose up --wait` + requests through nginx).
-- **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`, `messenger-stats`, `failed-show`, `failed-retry`.
+- **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit and a Docker `smoke` job:
+  `docker compose up --build -d --wait`, `/api/doc` responds, an invalid date returns `400` through nginx (no calls to cbr.ru),
+  `worker` is running, `var/cache` and `var/log` are owned by `www-data`. On failure the job prints `docker compose logs`.
+- **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`.
 
 ## Project-specific coding/test patterns
 - Use `declare(strict_types=1)`, `readonly` classes/DTOs and constructor promotion.
