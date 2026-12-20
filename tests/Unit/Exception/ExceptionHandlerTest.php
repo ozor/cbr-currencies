@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Exception;
 
+use App\Domain\Currency\Exception\InvalidExchangeRateException;
 use App\Exception\CbrRates\ParseRatesException;
 use App\Exception\CbrRates\PreviousTradingDayNotFoundException;
 use App\Exception\CbrRates\RateNotFoundException;
@@ -16,6 +17,10 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 class ExceptionHandlerTest extends TestCase
@@ -149,6 +154,7 @@ class ExceptionHandlerTest extends TestCase
 
         $body = $this->decodeResponse($event);
         $this->assertSame(ErrorCode::UPSTREAM_UNAVAILABLE->value, $body['error']['code']);
+        $this->assertSame('CBR service is unavailable.', $body['error']['message']);
         $this->assertArrayNotHasKey('details', $body['error']);
     }
 
@@ -158,7 +164,7 @@ class ExceptionHandlerTest extends TestCase
 
     public function testParseRatesExceptionReturns502(): void
     {
-        $exception = new ParseRatesException('Failed to parse CBR rates XML.');
+        $exception = new ParseRatesException('Failed to parse CBR rates XML: Start tag expected at line 1');
         $event = $this->makeEvent($exception);
 
         $this->logger->expects($this->once())->method('error');
@@ -171,7 +177,87 @@ class ExceptionHandlerTest extends TestCase
 
         $body = $this->decodeResponse($event);
         $this->assertSame(ErrorCode::PARSE_ERROR->value, $body['error']['code']);
+        $this->assertSame('Failed to process CBR response.', $body['error']['message'], 'Parser details must not leak');
         $this->assertArrayNotHasKey('details', $body['error']);
+    }
+
+    public function testInvalidExchangeRateFromUpstreamReturns502(): void
+    {
+        $event = $this->makeEvent(new InvalidExchangeRateException('Nominal must be positive, got 0.'));
+
+        $this->logger->expects($this->once())->method('error');
+
+        $this->handler->handleApiException($event);
+
+        $this->assertSame(502, $event->getResponse()?->getStatusCode());
+
+        $body = $this->decodeResponse($event);
+        $this->assertSame(ErrorCode::PARSE_ERROR->value, $body['error']['code']);
+        $this->assertSame('Failed to process CBR response.', $body['error']['message']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Symfony HTTP exceptions (routing etc.) keep their status
+    // -------------------------------------------------------------------------
+
+    public function testUnknownRouteReturns404NotFound(): void
+    {
+        $event = $this->makeEvent(new NotFoundHttpException('No route found for "GET http://localhost/api/v1/unknown"'));
+
+        $this->logger->expects($this->never())->method('error');
+
+        $this->handler->handleApiException($event);
+
+        $this->assertSame(404, $event->getResponse()?->getStatusCode());
+
+        $body = $this->decodeResponse($event);
+        $this->assertSame(ErrorCode::NOT_FOUND->value, $body['error']['code']);
+        $this->assertSame('Resource not found.', $body['error']['message']);
+    }
+
+    public function testMethodNotAllowedReturns405WithAllowHeader(): void
+    {
+        $event = $this->makeEvent(new MethodNotAllowedHttpException(['GET']));
+
+        $this->logger->expects($this->never())->method('error');
+
+        $this->handler->handleApiException($event);
+
+        $response = $event->getResponse();
+        $this->assertNotNull($response);
+        $this->assertSame(405, $response->getStatusCode());
+        $this->assertSame('GET', $response->headers->get('Allow'));
+
+        $body = $this->decodeResponse($event);
+        $this->assertSame(ErrorCode::METHOD_NOT_ALLOWED->value, $body['error']['code']);
+    }
+
+    public function testOtherClientHttpExceptionKeepsStatusWithReasonPhrase(): void
+    {
+        $event = $this->makeEvent(new AccessDeniedHttpException('Internal reason'));
+
+        $this->handler->handleApiException($event);
+
+        $this->assertSame(403, $event->getResponse()?->getStatusCode());
+
+        $body = $this->decodeResponse($event);
+        $this->assertSame(ErrorCode::HTTP_ERROR->value, $body['error']['code']);
+        $this->assertSame('Forbidden', $body['error']['message']);
+    }
+
+    public function testServerHttpExceptionKeepsStatusAndHidesMessage(): void
+    {
+        $event = $this->makeEvent(new ServiceUnavailableHttpException(null, 'Maintenance on db-01'));
+
+        $this->logger->expects($this->once())->method('error');
+
+        $this->handler->handleApiException($event);
+
+        $this->assertSame(503, $event->getResponse()?->getStatusCode());
+
+        $body = $this->decodeResponse($event);
+        $this->assertSame(ErrorCode::INTERNAL_ERROR->value, $body['error']['code']);
+        $this->assertSame('Internal server error.', $body['error']['message']);
     }
 
     // -------------------------------------------------------------------------
@@ -180,7 +266,7 @@ class ExceptionHandlerTest extends TestCase
 
     public function testUnknownExceptionReturns500(): void
     {
-        $exception = new \RuntimeException('Unexpected error');
+        $exception = new \RuntimeException('Connection refused: redis:6379');
         $event = $this->makeEvent($exception);
 
         $this->logger->expects($this->once())->method('error');
@@ -193,6 +279,7 @@ class ExceptionHandlerTest extends TestCase
 
         $body = $this->decodeResponse($event);
         $this->assertSame(ErrorCode::INTERNAL_ERROR->value, $body['error']['code']);
+        $this->assertSame('Internal server error.', $body['error']['message'], 'Internal details must not leak');
         $this->assertArrayNotHasKey('details', $body['error']);
     }
 
@@ -207,6 +294,8 @@ class ExceptionHandlerTest extends TestCase
             new RateNotFoundException(),
             new UpstreamUnavailableException(),
             new ParseRatesException(),
+            new NotFoundHttpException(),
+            new MethodNotAllowedHttpException(['GET']),
             new \RuntimeException('oops'),
         ] as $exception) {
             $event = $this->makeEvent($exception);

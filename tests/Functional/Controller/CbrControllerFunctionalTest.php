@@ -233,6 +233,29 @@ class CbrControllerFunctionalTest extends WebTestCase
     }
 
     // -------------------------------------------------------------------------
+    // Routing errors keep their HTTP status
+    // -------------------------------------------------------------------------
+
+    public function testUnknownRouteReturns404(): void
+    {
+        $client = static::createClient();
+
+        $client->request('GET', '/api/v1/unknown');
+
+        $this->assertErrorResponse($client, 404, ErrorCode::NOT_FOUND->value);
+    }
+
+    public function testWrongMethodReturns405WithAllowHeader(): void
+    {
+        $client = static::createClient();
+
+        $client->request('POST', $this->url(self::VALID_DATE, self::VALID_CODE));
+
+        $this->assertErrorResponse($client, 405, ErrorCode::METHOD_NOT_ALLOWED->value);
+        $this->assertStringContainsString('GET', (string) $client->getResponse()->headers->get('Allow'));
+    }
+
+    // -------------------------------------------------------------------------
     // JSON structure contract
     // -------------------------------------------------------------------------
 

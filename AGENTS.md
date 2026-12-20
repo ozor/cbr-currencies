@@ -44,9 +44,17 @@
   - `ValidationException` -> `400`
   - `RateNotFoundException` / `PreviousTradingDayNotFoundException` -> `404`
   - `UpstreamUnavailableException` -> `502`
-  - `ParseRatesException` -> `502`
+  - `ParseRatesException` / `InvalidExchangeRateException` (bad data from CBR) -> `502`
+  - other `NotFoundHttpException` (unknown route) -> `404` `not_found`
+  - `MethodNotAllowedHttpException` -> `405` `method_not_allowed`, keeps the `Allow` header
+  - any other `HttpExceptionInterface` -> its own status (`http_error` for 4xx, `internal_error` for 5xx)
   - any other `Throwable` -> `500`
-- Error codes live in the `ErrorCode` enum (`src/Exception/ErrorCode.php`): `validation_error`, `rate_not_found`, `upstream_unavailable`, `parse_error`, `internal_error`.
+  Application exceptions extend Symfony HTTP exceptions, so they must stay above the generic HTTP branches in `match`.
+- Messages: 4xx responses carry the exception message (or a fixed text for routing errors);
+  5xx responses always carry a fixed generic message, the original exception is only logged. Never expose `getMessage()` of 5xx errors.
+- Headers of `HttpExceptionInterface` (e.g. `Allow`) are copied to the JSON response.
+- Error codes live in the `ErrorCode` enum (`src/Exception/ErrorCode.php`): `validation_error`, `rate_not_found`, `not_found`,
+  `method_not_allowed`, `http_error`, `upstream_unavailable`, `parse_error`, `internal_error`.
 
 ## Exception model
 Each layer throws only its own category:
@@ -60,7 +68,8 @@ Each layer throws only its own category:
 | Parse                  | `ParseRatesException` (`src/Exception/CbrRates/`)                 | `RuntimeException`        | `XmlRateParser`, `CbrRatesDenormalizer` |
 
 - All of them implement `CbrRatesExceptionInterface`.
-- Domain value objects throw `InvalidExchangeRateException` / `\InvalidArgumentException` (`src/Domain/Currency/`); these are not mapped in `ExceptionHandler` yet.
+- Domain value objects throw `InvalidExchangeRateException` (mapped to `502 parse_error`: invalid data from CBR)
+  and `\InvalidArgumentException` from `CurrencyCode` (not mapped, results in `500`) (`src/Domain/Currency/`).
 - Legacy classes `CbrProviderException`, `CbrRatesParseException`, `CbrRateNotFoundException`, `RequestValidationException` are unused. Do not use them in new code; prefer deleting them.
 
 ## Domain currency model
@@ -137,7 +146,8 @@ Lifecycle: **build -> run -> warmup**.
   - `tests/Unit/**` — isolated unit tests with mocks/stubs (mirrors `src/` structure);
   - `tests/Integration/**` — e.g. `XmlRateParserIntegrationTest` with the fixture `tests/Integration/fixtures/cbr_rates_sample.xml`;
   - `tests/Functional/**` — `WebTestCase` tests.
-- `ExceptionHandler` is covered by `tests/Unit/Exception/ExceptionHandlerTest.php` (all error categories, HTTP status, `error.code`, `details`, JSON content type).
+- `ExceptionHandler` is covered by `tests/Unit/Exception/ExceptionHandlerTest.php` (all error categories, HTTP status, `error.code`, `details`,
+  hidden 5xx messages, `Allow` header for 405, JSON content type); routing errors (404/405) are also covered by the functional test.
 - Controller scenarios are covered by `tests/Functional/Controller/CbrControllerFunctionalTest.php`: a mock `CbrRatesCalculatorInterface`
   is injected via `static::getContainer()->set()` (the service is `public: true` in the `when@test` block of `config/services.yaml`); no real requests to cbr.ru.
 - New tests must not call external services (cbr.ru, Redis, RabbitMQ).
@@ -146,6 +156,5 @@ Lifecycle: **build -> run -> warmup**.
 - `CbrRatesSupplier` never returns `null` (cbr.ru returns the latest snapshot for any date), so `PreviousTradingDayResolver` effectively returns `date - 1`;
   the snapshot `tradingDate` is parsed but not used for resolution or cache keys.
 - Future dates are not rejected and return the latest available rates.
-- `ExceptionHandler` maps unknown `HttpException`s (e.g. unknown route -> 404, wrong method -> 405) to `500` and exposes `getMessage()` for `500` responses.
 - `cbr_rates.client` has `verify_peer: false` and uses plain HTTP.
 - OpenAPI docs on `CbrController` use legacy `@OA\` docblock annotations (path without `/api/v1`, wrong date example); NelmioApiDocBundle 5 expects PHP attributes.
