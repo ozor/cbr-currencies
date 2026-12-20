@@ -6,6 +6,7 @@ namespace App\Domain\Currency\ValueObject;
 
 use App\Domain\Currency\Exception\InvalidExchangeRateException;
 use Brick\Math\BigDecimal;
+use Brick\Math\Exception\MathException;
 use Brick\Math\RoundingMode;
 
 /**
@@ -52,9 +53,31 @@ final readonly class ExchangeRateValue
     }
 
     /**
+     * Converts a price of $nominal units into a price of one unit.
+     *
+     * CBR quotes some currencies per 10 or 100 units, e.g. "61.2300 RUB per 100 JPY" -> "0.6123 RUB per 1 JPY".
+     */
+    public function perUnit(int $nominal): self
+    {
+        if ($nominal <= 0) {
+            throw new InvalidExchangeRateException(sprintf('Nominal must be positive, got %d.', $nominal));
+        }
+
+        return new self(
+            $this->value->dividedBy(
+                $nominal,
+                RateScale::INTERNAL,
+                RoundingMode::HalfUp,
+            ),
+        );
+    }
+
+    /**
      * Divides this exchange rate by another exchange rate.
      *
      * This is used to calculate cross-rates, for example, USD/RUB divided by EUR/RUB.
+     *
+     * @throws MathException
      */
     public function divideBy(self $other): self
     {
