@@ -25,7 +25,7 @@
 - CBR request date format is `d/m/Y` (`CbrRates::RATE_CBR_DATE_FORMAT`); CBR response date `d.m.Y` is parsed in `CbrRatesDenormalizer`.
 - Base currency default is `RUR` (`CbrRates::BASE_CURRENCY_CODE_DEFAULT`); `CbrRatesSupplier` appends a synthetic `RUR` rate with value `1.0000`.
 - `CbrRateDto` keeps CBR values as normalized dot-decimal strings: `value` (price of `nominal` units) and `vunitRate` (price of one unit).
-- Display precision: `CbrRates::CURRENCY_VALUE_PRECISION = 4`.
+- Precision: calculations use `RateScale::INTERNAL` (8), output is rounded to `RateScale::DISPLAY` (4) only in `CbrRatesCalculator::property()`; response DTOs do not round.
 - Response shape (`CbrRateResponseDto::toArray()`):
   ```json
   {
@@ -63,10 +63,12 @@ Each layer throws only its own category:
 - Domain value objects throw `InvalidExchangeRateException` / `\InvalidArgumentException` (`src/Domain/Currency/`); these are not mapped in `ExceptionHandler` yet.
 - Legacy classes `CbrProviderException`, `CbrRatesParseException`, `CbrRateNotFoundException`, `RequestValidationException` are unused. Do not use them in new code; prefer deleting them.
 
-## Domain currency model (not wired yet)
+## Domain currency model
 - `src/Domain/Currency/` contains `ExchangeRate`, `CurrencyCode`, `ExchangeRateValue`, `ExchangeRateDelta`, `RateScale` (arbitrary precision via `brick/math`, internal scale 8, display scale 4).
-- `CbrRateNormalizer` (`src/Service/CbrRates/`) converts `CbrRateDto` into `ExchangeRate` using `vunitRate`.
-- `CbrRatesCalculator` does **not** use this model yet: it calculates with `float` from `CbrRateDto::value`. When touching calculation code, migrate it to the domain model instead of extending the float logic.
+- Calculation flow: `CbrRatesCalculator` -> `RateFinder` (`CbrRateDto`) -> `CbrRateNormalizer` -> `ExchangeRate`
+  -> `ExchangeRateValue::divideBy()` (cross rate) / `minus()` (diff) -> `CbrRatesCalculator::property()` (rounding to display scale).
+- Price of one unit = `Value / Nominal` (`ExchangeRateValue::perUnit()`); `VunitRate` is parsed but not used for calculations.
+- Never calculate rates with `float`: `float` appears only when a rounded display value is put into `CbrRateResponsePropertyDto`.
 
 ## Messaging and integration boundaries
 - RabbitMQ DSN: `MESSENGER_TRANSPORT_DSN` (`.env`); transports `async` and `failed` in `config/packages/messenger.yaml` (`failure_transport: failed`, retry 3x with backoff).
@@ -132,7 +134,6 @@ Lifecycle: **build -> run -> warmup**.
 - New tests must not call external services (cbr.ru, Redis, RabbitMQ).
 
 ## Known issues (do not rely on current behaviour)
-- `CbrRatesCalculator` uses `CbrRateDto::value`, which ignores `nominal`: results are wrong for currencies with nominal > 1 (JPY, KZT, HUF…). See "Domain currency model".
 - `CbrRatesSupplier` never returns `null` (cbr.ru returns the latest snapshot for any date), so `PreviousTradingDayResolver` effectively returns `date - 1`;
   the snapshot `tradingDate` is parsed but not used for resolution or cache keys.
 - Future dates are not rejected and return the latest available rates.

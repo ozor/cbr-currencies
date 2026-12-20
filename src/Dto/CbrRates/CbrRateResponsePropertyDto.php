@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Dto\CbrRates;
 
-use App\Config\CbrRates;
-
+/**
+ * One block of the API response (rate, base rate or cross rate).
+ * Values are already rounded to the display scale by the calculator.
+ */
 final readonly class CbrRateResponsePropertyDto
 {
     public function __construct(
@@ -23,17 +25,17 @@ final readonly class CbrRateResponsePropertyDto
 
     public function getValue(): float
     {
-        return round($this->value, CbrRates::CURRENCY_VALUE_PRECISION);
+        return $this->value;
     }
 
     public function getValuePrev(): float
     {
-        return round($this->valuePrev, CbrRates::CURRENCY_VALUE_PRECISION);
+        return $this->valuePrev;
     }
 
     public function getDiff(): float
     {
-        return round($this->diff, CbrRates::CURRENCY_VALUE_PRECISION);
+        return $this->diff;
     }
 
     /**
@@ -42,10 +44,10 @@ final readonly class CbrRateResponsePropertyDto
     public function toArray(): array
     {
         return [
-            'code' => $this->getCode(),
-            'value' => $this->getValue(),
-            'valuePrev' => $this->getValuePrev(),
-            'diff' => $this->getDiff(),
+            'code' => $this->code,
+            'value' => $this->value,
+            'valuePrev' => $this->valuePrev,
+            'diff' => $this->diff,
         ];
     }
 }

@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Tests\Unit\Service\CbrRates;
 
+use App\Domain\Currency\Exception\InvalidExchangeRateException;
 use App\Dto\CbrRates\CbrRateDto;
 use App\Service\CbrRates\CbrRateNormalizer;
 use PHPUnit\Framework\TestCase;
@@ -22,17 +25,19 @@ class CbrRateNormalizerTest extends TestCase
         $exchangeRate = $normalizer->normalize($rate);
 
         self::assertSame('USD', $exchangeRate->currencyCode()->value());
+        self::assertSame('RUR', $exchangeRate->baseCurrencyCode()->value());
     }
 
-    public function testNormalizesValuePerUnitFromVunitRate(): void
+    public function testNormalizesValuePerUnitFromValueAndNominal(): void
     {
         $normalizer = new CbrRateNormalizer();
 
+        // VunitRate intentionally differs from Value / Nominal to prove which one is used.
         $rate = new CbrRateDto(
             code: 'JPY',
             nominal: 100,
             value: '61.2300',
-            vunitRate: '0.6123',
+            vunitRate: '0.6100',
         );
 
         $exchangeRate = $normalizer->normalize($rate);
@@ -57,6 +62,23 @@ class CbrRateNormalizerTest extends TestCase
         self::assertSame('0.6123', $exchangeRate->valuePerUnit()->toDisplayString());
     }
 
+    public function testKeepsFullPrecisionForSmallPerUnitValues(): void
+    {
+        $normalizer = new CbrRateNormalizer();
+
+        // e.g. a currency quoted per 10 000 units
+        $rate = new CbrRateDto(
+            code: 'VND',
+            nominal: 10000,
+            value: '34.5678',
+            vunitRate: '0.00345678',
+        );
+
+        $exchangeRate = $normalizer->normalize($rate);
+
+        self::assertSame('0.00345678', $exchangeRate->valuePerUnit()->toInternalString());
+    }
+
     public function testThrowsWhenCurrencyCodeIsInvalid(): void
     {
         $normalizer = new CbrRateNormalizer();
@@ -69,6 +91,22 @@ class CbrRateNormalizerTest extends TestCase
         );
 
         $this->expectException(\InvalidArgumentException::class);
+
+        $normalizer->normalize($rate);
+    }
+
+    public function testThrowsWhenNominalIsNotPositive(): void
+    {
+        $normalizer = new CbrRateNormalizer();
+
+        $rate = new CbrRateDto(
+            code: 'USD',
+            nominal: 0,
+            value: '92.1234',
+            vunitRate: '92.1234',
+        );
+
+        $this->expectException(InvalidExchangeRateException::class);
 
         $normalizer->normalize($rate);
     }

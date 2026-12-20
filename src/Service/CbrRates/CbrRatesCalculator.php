@@ -8,22 +8,26 @@ use App\Config\CbrRates;
 use App\Contract\CbrRatesCalculatorInterface;
 use App\Contract\RatesProviderInterface;
 use App\Domain\Calendar\PreviousTradingDayResolver;
+use App\Domain\Currency\Model\ExchangeRate;
+use App\Domain\Currency\ValueObject\ExchangeRateValue;
 use App\Dto\CbrRates\CbrRateRequestDto;
 use App\Dto\CbrRates\CbrRateResponseDto;
 use App\Dto\CbrRates\CbrRateResponsePropertyDto;
+use App\Dto\CbrRates\CbrRatesDto;
 use App\Exception\CbrRates\RateNotFoundException;
 
-readonly class CbrRatesCalculator implements CbrRatesCalculatorInterface
+final readonly class CbrRatesCalculator implements CbrRatesCalculatorInterface
 {
     public function __construct(
         private RatesProviderInterface $ratesProvider,
         private RateFinder $rateFinder,
         private PreviousTradingDayResolver $previousTradingDayResolver,
+        private CbrRateNormalizer $normalizer,
     ) {
     }
 
     /**
-     * @throws \DateMalformedStringException
+     * @throws \DateMalformedStringException|\Brick\Math\Exception\MathException
      */
     public function calculate(CbrRateRequestDto $requestDto): CbrRateResponseDto
     {
@@ -38,51 +42,56 @@ readonly class CbrRatesCalculator implements CbrRatesCalculatorInterface
         }
 
         $date = $parsed->setTime(0, 0);
+        $datePrev = $this->previousTradingDayResolver->resolve($date);
 
-        $rate = $this->calculateRate($date, $requestDto->code);
-        $baseRate = $this->calculateRate($date, $requestDto->baseCode);
+        $snapshot = $this->snapshot($date);
+        $snapshotPrev = $this->snapshot($datePrev);
+
+        $rate = $this->exchangeRate($snapshot, $requestDto->code, $date);
+        $ratePrev = $this->exchangeRate($snapshotPrev, $requestDto->code, $datePrev);
+        $baseRate = $this->exchangeRate($snapshot, $requestDto->baseCode, $date);
+        $baseRatePrev = $this->exchangeRate($snapshotPrev, $requestDto->baseCode, $datePrev);
 
         return new CbrRateResponseDto(
             date: $date,
-            rate: $rate,
-            baseRate: $baseRate,
-            crossRate: new CbrRateResponsePropertyDto(
-                code: sprintf('%s/%s', $rate->getCode(), $baseRate->getCode()),
-                value: round($rate->getValue() / $baseRate->getValue(), CbrRates::CURRENCY_VALUE_PRECISION),
-                valuePrev: round($rate->getValuePrev() / $baseRate->getValuePrev(), CbrRates::CURRENCY_VALUE_PRECISION),
-                diff: round(
-                    ($rate->getValue() / $baseRate->getValue()) - ($rate->getValuePrev() / $baseRate->getValuePrev()),
-                    CbrRates::CURRENCY_VALUE_PRECISION
-                ),
+            rate: $this->property(
+                $rate->currencyCode()->value(),
+                $rate->valuePerUnit(),
+                $ratePrev->valuePerUnit(),
+            ),
+            baseRate: $this->property(
+                $baseRate->currencyCode()->value(),
+                $baseRate->valuePerUnit(),
+                $baseRatePrev->valuePerUnit(),
+            ),
+            crossRate: $this->property(
+                sprintf('%s/%s', $rate->currencyCode()->value(), $baseRate->currencyCode()->value()),
+                $rate->valuePerUnit()->divideBy($baseRate->valuePerUnit()),
+                $ratePrev->valuePerUnit()->divideBy($baseRatePrev->valuePerUnit()),
             ),
         );
     }
 
-    /**
-     * @throws \DateMalformedStringException
-     */
-    private function calculateRate(\DateTimeImmutable $date, string $code): CbrRateResponsePropertyDto
+    private function snapshot(\DateTimeImmutable $date): CbrRatesDto
     {
-        $datePrev = $this->previousTradingDayResolver->resolve($date);
+        return $this->ratesProvider->getDailyByDate($date) ?? throw new RateNotFoundException();
+    }
 
-        $snapshot = $this->ratesProvider->getDailyByDate($date);
-        if (null === $snapshot) {
-            throw new RateNotFoundException();
-        }
+    private function exchangeRate(CbrRatesDto $snapshot, string $code, \DateTimeImmutable $date): ExchangeRate
+    {
+        return $this->normalizer->normalize($this->rateFinder->find($snapshot, $code, $date));
+    }
 
-        $snapshotPrev = $this->ratesProvider->getDailyByDate($datePrev);
-        if (null === $snapshotPrev) {
-            throw new RateNotFoundException();
-        }
-
-        $rate = $this->rateFinder->find($snapshot, $code, $date);
-        $ratePrev = $this->rateFinder->find($snapshotPrev, $code, $datePrev);
-
+    /**
+     * Rounds to the display scale only here; diff is calculated from unrounded values.
+     */
+    private function property(string $code, ExchangeRateValue $value, ExchangeRateValue $valuePrev): CbrRateResponsePropertyDto
+    {
         return new CbrRateResponsePropertyDto(
-            code: $rate->code,
-            value: round((float) $rate->value, CbrRates::CURRENCY_VALUE_PRECISION),
-            valuePrev: round((float) $ratePrev->value, CbrRates::CURRENCY_VALUE_PRECISION),
-            diff: round((float) $rate->value - (float) $ratePrev->value, CbrRates::CURRENCY_VALUE_PRECISION),
+            code: $code,
+            value: (float) $value->toDisplayString(),
+            valuePrev: (float) $valuePrev->toDisplayString(),
+            diff: (float) $value->minus($valuePrev)->toDisplayString(),
         );
     }
 }

@@ -16,4 +16,12 @@
         <Value>98,4567</Value>
         <VunitRate>98,4567</VunitRate>
     </Valute>
+    <Valute ID="R01820">
+        <NumCode>392</NumCode>
+        <CharCode>JPY</CharCode>
+        <Nominal>100</Nominal>
+        <Name>Japanese Yen</Name>
+        <Value>61,2300</Value>
+        <VunitRate>0,6123</VunitRate>
+    </Valute>
 </ValCurs>

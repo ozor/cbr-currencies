@@ -57,7 +57,8 @@ class XmlRateParserIntegrationTest extends TestCase
 
         $this->assertContains('USD', $codes);
         $this->assertContains('EUR', $codes);
-        $this->assertCount(2, $result->rates);
+        $this->assertContains('JPY', $codes);
+        $this->assertCount(3, $result->rates);
     }
 
     public function testParsesCommaSeparatedValuesAsDecimalStrings(): void
@@ -76,10 +77,13 @@ class XmlRateParserIntegrationTest extends TestCase
     {
         $result = $this->parser->parse($this->loadFixture('cbr_rates_sample.xml'));
 
+        $nominals = [];
         foreach ($result->rates as $rate) {
             $this->assertIsInt($rate->nominal);
-            $this->assertSame(1, $rate->nominal);
+            $nominals[$rate->code] = $rate->nominal;
         }
+
+        $this->assertSame(['USD' => 1, 'EUR' => 1, 'JPY' => 100], $nominals);
     }
 
     // -------------------------------------------------------------------------
