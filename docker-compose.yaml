@@ -32,6 +32,7 @@ services:
       - docker
     environment:
       PHP_IDE_CONFIG: "serverName=app"
+      HOST_UID: "${HOST_UID:-1000}"
     healthcheck:
       test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
       interval: 5s

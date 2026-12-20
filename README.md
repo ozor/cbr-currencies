@@ -135,11 +135,14 @@ APP_HTTP_PORT=8091 RABBITMQ_UI_PORT=15674 make build-up
 ### Права на `var/` (Linux)
 
 Каталог проекта монтируется в контейнеры. PHP-процессы (php-fpm, worker, консольные команды) работают от `www-data`,
-поэтому при старте `app` каталог `var/` передаётся пользователю `www-data` (uid 33).
-Чтобы удалить кеш с хоста, используйте `sudo` или очистите его из контейнера:
+поэтому при старте `app` каталог `var/` передаётся пользователю `www-data`.
+Вашему пользователю на хосте выдаются права на `var/` через ACL (uid берётся из `id -u` в Makefile), 
+поэтому кеш и логи можно удалять из IDE без `sudo`.
+
+Если запускаете стек без Makefile и ваш uid не `1000`, передайте его явно:
 
 ```bash
-docker compose exec -u www-data app php bin/console cache:clear
+HOST_UID=$(id -u) docker compose up -d
 ```
 
 ---
@@ -291,6 +294,7 @@ make messenger-stats  # статистика очередей Messenger
 make failed-show      # failed-сообщения
 make failed-retry     # повторная обработка failed-сообщений
 make composer-install # переустановка зависимостей (docker compose run --rm composer)
+make rm-cache         # очистка var/cache из контейнера (если нет прав удалить с хоста)
 make restart          # перезапуск стека
 make down             # остановка
 ```

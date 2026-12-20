@@ -94,9 +94,15 @@ Lifecycle: **build -> run -> warmup**.
   Redis and AMQP are not published; services reach them inside the docker network (`redis:6379`, `rabbitmq:5672`). Do not add fixed host ports.
 - **Users and `var/` permissions**: every PHP process that writes to `var/` runs as `www-data`
   (php-fpm workers, `worker` via `user: www-data`, console Make targets via `docker compose exec -u www-data`).
-  Only the `app` entrypoint runs as root, to hand `var/` over to `www-data` on startup. Do not run console commands as root: they create root-owned files in `var/`.
+  Only the `app` entrypoint runs as root, to hand `var/` over to `www-data` on startup.
+  The host user (`HOST_UID`, exported by the Makefile from `id -u`, default `1000`) gets `rwX` on `var/` via ACL,
+  including files created later, so the IDE can manage cache and logs without `sudo`.
+  Do not run console commands as root: they create root-owned files in `var/`.
+- **Git in containers**: the image marks `/var/www/html` as `safe.directory`, so composer/git work as root
+  on the bind-mounted project owned by the host user.
 - **App entrypoint** (`docker/php-fpm/docker-entrypoint.sh`): fails fast if `vendor/autoload.php` is missing,
-  `mkdir -p var/cache var/log`, `chown -R www-data:www-data var`, runs `cache:clear` as `www-data`, then `exec`s `php-fpm`.
+  `mkdir -p var/cache var/log`, `chown -R www-data:www-data var`, `setfacl` for `HOST_UID` on `var/`,
+  runs `cache:clear` as `www-data`, then `exec`s `php-fpm`.
 - **Worker entrypoint** (`docker/php-fpm/worker-entrypoint.sh`, runs as `www-data`): fails fast if `vendor/autoload.php` is missing,
   runs `messenger:setup-transports`, then `exec`s `messenger:consume async` with `--time-limit=3600 --memory-limit=256M --limit=1000`;
   `restart: always` restarts it.
@@ -106,12 +112,15 @@ Lifecycle: **build -> run -> warmup**.
   (`warmup`, `warmup-days`, `test`, `messenger-stats`, `failed-show`, `failed-retry`).
   `cs-fix` runs as root because it rewrites source files owned by the host user; `cs-check`, `stan` and `shell` also run as root.
   Nested calls use `$(MAKE)`.
+  `test` clears the test container cache first (`APP_DEBUG=false` in `phpunit.xml` means a stale container is never rebuilt).
+  PHPUnit stores its cache in `var/cache/phpunit`.
 - **Quality checks**: `make full-check` (stan + cs-check + test) or `docker compose exec app composer check`.
   Separately: `make stan` (PHPStan level 8, `phpstan.dist.neon`), `make cs-check` / `make cs-fix` (php-cs-fixer), `make test` (PHPUnit).
 - **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit and a Docker `smoke` job:
   `docker compose up --build -d --wait`, `/api/doc` responds, an invalid date returns `400` through nginx (no calls to cbr.ru),
   `worker` is running, `var/cache` and `var/log` are owned by `www-data`. On failure the job prints `docker compose logs`.
-- **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`.
+- **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`,
+  `rm-cache` (removes `var/cache/*` from the container as `www-data`; works on hosts without ACL support).
 
 ## Project-specific coding/test patterns
 - Use `declare(strict_types=1)`, `readonly` classes/DTOs and constructor promotion.
