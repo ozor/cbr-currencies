@@ -4,7 +4,7 @@ COPY --from=composer/composer:latest-bin /composer /usr/local/bin/composer
 
 RUN apt-get update --fix-missing && \
     apt-get install -y \
-    git unzip netcat-openbsd \
+    git unzip netcat-openbsd acl \
     libicu-dev \
     libpq-dev \
     libssh-dev \
@@ -16,6 +16,10 @@ RUN apt-get update --fix-missing && \
     && docker-php-ext-install bcmath \
     && docker-php-ext-configure intl \
     && docker-php-ext-install intl
+
+# The project is bind-mounted from the host and owned by the host user:
+# allow git (used by composer) to work in it when running as root.
+RUN git config --system --add safe.directory /var/www/html
 
 WORKDIR /var/www/html
 

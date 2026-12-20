@@ -1,7 +1,7 @@
 .PHONY: build up build-up down restart composer-install \
         warmup warmup-days \
         test stan cs-check cs-fix full-check \
-        logs-app logs-worker shell ps messenger-stats failed-show failed-retry
+        logs-app logs-worker shell ps messenger-stats failed-show failed-retry rm-cache
 
 # Консольные команды, которые пишут в var/, выполняются от www-data (см. AGENTS.md).
 APP_EXEC = docker compose exec -u www-data app
@@ -10,6 +10,8 @@ APP_EXEC_ROOT = docker compose exec app
 
 # Количество дней для warmup-days по умолчанию: make warmup-days DAYS=30
 DAYS ?= 180
+
+export HOST_UID := $(shell id -u)
 
 # ──────────────────────────────────────────────
 #  Build & Lifecycle
@@ -57,8 +59,10 @@ warmup-days:
 #  Тесты и качество кода
 # ──────────────────────────────────────────────
 
-## Запуск PHPUnit тестов (пишет в var/cache/test — от www-data)
+## Запуск PHPUnit тестов (пишет в var/cache/test — от www-data).
+## Сначала чистим тестовый контейнер: с APP_DEBUG=false устаревший кеш не пересобирается.
 test:
+	$(APP_EXEC) php bin/console cache:clear --env=test --no-warmup
 	$(APP_EXEC) vendor/bin/phpunit
 
 ## PHPStan (level 8)
@@ -108,3 +112,7 @@ failed-show:
 ## Повторная обработка failed сообщений
 failed-retry:
 	$(APP_EXEC) php bin/console messenger:failed:retry
+
+## Очистка кеша Symfony (dev и test) от www-data
+rm-cache:
+	$(APP_EXEC) sh -c 'rm -rf var/cache/*'
