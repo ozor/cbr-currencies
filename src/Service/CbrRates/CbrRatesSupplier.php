@@ -18,6 +18,9 @@ readonly class CbrRatesSupplier implements CbrRatesSupplierInterface, RatesProvi
     }
 
     /**
+     * Returns the rates in force on the date, or null when CBR has no rates for it
+     * (before the first published date or too far in the future).
+     *
      * @throws ParseRatesException
      */
     public function getDailyByDate(\DateTimeImmutable $date): ?CbrRatesDto
@@ -25,6 +28,10 @@ readonly class CbrRatesSupplier implements CbrRatesSupplierInterface, RatesProvi
         $xml = $this->cbrHttpClient->getDailyXmlByDate($date);
 
         $rates = $this->xmlRateParser->parse($xml);
+
+        if ([] === $rates->rates) {
+            return null;
+        }
 
         $rurRate = new CbrRateDto(
             code: CbrRates::BASE_CURRENCY_CODE_DEFAULT,

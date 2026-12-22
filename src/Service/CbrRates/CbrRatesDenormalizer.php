@@ -12,7 +12,7 @@ use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 class CbrRatesDenormalizer implements DenormalizerInterface
 {
     public const DATE = '@Date';
-    public const DATE_FORMAT = 'd.m.Y';
+    public const DATE_FORMAT = '!d.m.Y';
     public const VALUTE = 'Valute';
     public const CODE = 'CharCode';
     public const NOMINAL = 'Nominal';
@@ -21,6 +21,11 @@ class CbrRatesDenormalizer implements DenormalizerInterface
 
     public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): CbrRatesDto
     {
+        // CBR answers "Error in parameters" without a date for dates it cannot serve.
+        if (!is_array($data) || !is_string($data[self::DATE] ?? null)) {
+            throw new ParseRatesException('CBR response has no rates date.');
+        }
+
         $tradingDate = \DateTimeImmutable::createFromFormat(self::DATE_FORMAT, $data[self::DATE]);
 
         if (false === $tradingDate) {
@@ -29,8 +34,27 @@ class CbrRatesDenormalizer implements DenormalizerInterface
 
         return new CbrRatesDto(
             $tradingDate,
-            $this->denormalizeRates($data[self::VALUTE])
+            $this->denormalizeRates($this->valutes($data))
         );
+    }
+
+    /**
+     * An empty ValCurs (no rates for the date) has no Valute element at all,
+     * and a single Valute is decoded as one record instead of a list.
+     *
+     * @param array<int|string, mixed> $data
+     *
+     * @return array<int|string, mixed>
+     */
+    private function valutes(array $data): array
+    {
+        $valutes = $data[self::VALUTE] ?? [];
+
+        if (!is_array($valutes)) {
+            return [];
+        }
+
+        return isset($valutes[self::CODE]) ? [$valutes] : $valutes;
     }
 
     /**

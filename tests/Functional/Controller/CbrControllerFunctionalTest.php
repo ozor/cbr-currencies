@@ -8,7 +8,6 @@ use App\Contract\CbrRatesCalculatorInterface;
 use App\Dto\CbrRates\CbrRateResponseDto;
 use App\Dto\CbrRates\CbrRateResponsePropertyDto;
 use App\Exception\CbrRates\ParseRatesException;
-use App\Exception\CbrRates\PreviousTradingDayNotFoundException;
 use App\Exception\CbrRates\RateNotFoundException;
 use App\Exception\CbrRates\UpstreamUnavailableException;
 use App\Exception\ErrorCode;
@@ -24,9 +23,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *
  * Covers:
  *  - happy path 200 + expected JSON structure
- *  - validation errors → 400
+ *  - validation errors (format, currency, date range) → 400
  *  - rate not found → 404
- *  - previous trading day not found → 404
  *  - upstream unavailable → 502
  *  - parse failure → 502
  *  - response content-type contract
@@ -77,6 +75,8 @@ class CbrControllerFunctionalTest extends WebTestCase
 
         $responseDto = new CbrRateResponseDto(
             new \DateTimeImmutable(self::VALID_DATE),
+            new \DateTimeImmutable(self::VALID_DATE),
+            new \DateTimeImmutable('2025-01-14'),
             new CbrRateResponsePropertyDto('USD', 75.0, 74.5, 0.5),
             new CbrRateResponsePropertyDto('EUR', 85.0, 84.5, 0.5),
             new CbrRateResponsePropertyDto('USD/EUR', 0.8824, 0.8817, 0.0007)
@@ -93,12 +93,16 @@ class CbrControllerFunctionalTest extends WebTestCase
 
         // Top-level keys
         $this->assertArrayHasKey('date', $body);
+        $this->assertArrayHasKey('ratesDate', $body);
+        $this->assertArrayHasKey('previousRatesDate', $body);
         $this->assertArrayHasKey('rate', $body);
         $this->assertArrayHasKey('baseRate', $body);
         $this->assertArrayHasKey('crossRate', $body);
 
-        // date value
+        // date values
         $this->assertSame(self::VALID_DATE, $body['date']);
+        $this->assertSame(self::VALID_DATE, $body['ratesDate']);
+        $this->assertSame('2025-01-14', $body['previousRatesDate']);
 
         // rate fields
         foreach (['rate', 'baseRate', 'crossRate'] as $section) {
@@ -120,6 +124,8 @@ class CbrControllerFunctionalTest extends WebTestCase
 
         $responseDto = new CbrRateResponseDto(
             new \DateTimeImmutable(self::VALID_DATE),
+            new \DateTimeImmutable(self::VALID_DATE),
+            new \DateTimeImmutable('2025-01-14'),
             new CbrRateResponsePropertyDto('USD', 75.0, 74.5, 0.5),
             new CbrRateResponsePropertyDto('EUR', 85.0, 84.5, 0.5),
             new CbrRateResponsePropertyDto('USD/EUR', 0.8824, 0.8817, 0.0007)
@@ -164,6 +170,30 @@ class CbrControllerFunctionalTest extends WebTestCase
         $this->assertArrayHasKey('details', $body['error']);
     }
 
+    public function testDateAfterTomorrowReturns400(): void
+    {
+        $client = static::createClient();
+
+        $client->request('GET', $this->url('2100-01-01', self::VALID_CODE));
+
+        $this->assertErrorResponse($client, 400, ErrorCode::VALIDATION_ERROR->value);
+
+        $body = json_decode((string) $client->getResponse()->getContent(), true);
+        $this->assertStringStartsWith('Date must be between 1992-07-01 and ', $body['error']['details']['date']);
+    }
+
+    public function testDateBeforeFirstCbrRatesReturns400(): void
+    {
+        $client = static::createClient();
+
+        $client->request('GET', $this->url('1992-06-30', self::VALID_CODE));
+
+        $this->assertErrorResponse($client, 400, ErrorCode::VALIDATION_ERROR->value);
+
+        $body = json_decode((string) $client->getResponse()->getContent(), true);
+        $this->assertArrayHasKey('date', $body['error']['details']);
+    }
+
     // -------------------------------------------------------------------------
     // 404 — Business not found
     // -------------------------------------------------------------------------
@@ -173,20 +203,6 @@ class CbrControllerFunctionalTest extends WebTestCase
         $client = static::createClient();
         $calculator = $this->mockCalculator();
         $calculator->method('calculate')->willThrowException(new RateNotFoundException());
-        static::getContainer()->set(CbrRatesCalculatorInterface::class, $calculator);
-
-        $client->request('GET', $this->url(self::VALID_DATE, self::VALID_CODE));
-
-        $this->assertErrorResponse($client, 404, ErrorCode::RATE_NOT_FOUND->value);
-        $body = json_decode((string) $client->getResponse()->getContent(), true);
-        $this->assertArrayNotHasKey('details', $body['error']);
-    }
-
-    public function testPreviousTradingDayNotFoundReturns404(): void
-    {
-        $client = static::createClient();
-        $calculator = $this->mockCalculator();
-        $calculator->method('calculate')->willThrowException(new PreviousTradingDayNotFoundException());
         static::getContainer()->set(CbrRatesCalculatorInterface::class, $calculator);
 
         $client->request('GET', $this->url(self::VALID_DATE, self::VALID_CODE));

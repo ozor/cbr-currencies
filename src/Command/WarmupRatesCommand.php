@@ -30,7 +30,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
  *   `php bin/console app:cbr:warmup-rates 2024-01-10 -d 30`
  *
  * Замечания:
- * - Команда пропускает выходные (суббота/воскресенье).
+ * - Прогреваются все календарные дни: API принимает любые даты, а у субботы свой набор курсов ЦБ.
  * - Для обработки отправленных сообщений запустите worker:
  *   `php bin/console messenger:consume async -vv`
  */
@@ -79,12 +79,6 @@ class WarmupRatesCommand extends Command
 
         for ($i = 0; $i < $days; ++$i) {
             $date = $startDate->modify("-$i days");
-
-            // Пропускаем выходные (суббота и воскресенье)
-            if (in_array($date->format('N'), ['6', '7'])) {
-                $io->note(sprintf('Пропуск %s (выходной день)', $date->format('Y-m-d')));
-                continue;
-            }
 
             $this->messageBus->dispatch(new WarmupRatesMessage($date));
             ++$messagesSent;

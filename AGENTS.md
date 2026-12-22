@@ -12,29 +12,43 @@
 - Responsibilities:
   - `RatesProviderInterface` — fetch a daily snapshot (`CbrRatesDto`) for a date;
   - `RateFinder` (`src/Service/CbrRates/RateFinder.php`) — find a single `CbrRateDto` in a snapshot, throws `RateNotFoundException`;
-  - `PreviousTradingDayResolver` (`src/Domain/Calendar/PreviousTradingDayResolver.php`) — find the previous date with a snapshot.
+  - `RatesCalendar` (`src/Domain/Calendar/RatesCalendar.php`) — "today" in the CBR time zone (`Europe/Moscow`, via `Psr\Clock\ClockInterface`),
+    the available date range (`1992-07-01` … tomorrow) and whether the rates for a date are final (date before today).
+- CBR semantics the code relies on (checked against real cbr.ru answers):
+  - for any date cbr.ru returns the set **in force** on it; `ValCurs/@Date` (`CbrRatesDto::tradingDate`) is the date the set took effect.
+    The rates set on Friday are in force from Saturday, so Saturday has its own set and Sunday/Monday reuse it; holidays reuse the last set;
+  - the previous set is `getDailyByDate(tradingDate - 1 day)` (`CbrRatesCalculator`): no own calendar of weekends or holidays;
+  - for dates without rates (before 1992-07-01, far future) cbr.ru returns an empty `ValCurs`: `CbrRatesSupplier` returns `null`,
+    the calculator throws `RateNotFoundException` (404). "Error in parameters" (no date) is a `ParseRatesException` (502).
 - `CachedRatesProvider` (`src/Infrastructure/Cache/CachedRatesProvider.php`) is the single cache layer:
-  key `CbrRatesDaily.{Y-m-d}` (requested date), TTL 86400, Redis via Symfony Cache (`cache.adapter.redis`).
-  On any cache `Throwable` it logs and falls back to a direct `CbrRatesSupplier` call.
+  key `CbrRatesDaily.{Y-m-d}` (requested date), Redis via Symfony Cache (`cache.adapter.redis`).
+  TTL: `FINAL_RATES_TTL` (30 days) for dates before today, `FRESH_RATES_TTL` (15 min) for today and tomorrow (CBR publishes tomorrow's set during the day).
+  CBR errors (`CbrRatesExceptionInterface`) are rethrown; on any other `Throwable` it logs and falls back to a direct `CbrRatesSupplier` call.
 - Cache miss: `CbrRatesSupplier` -> `CbrHttpClient` (scoped client `cbr_rates.client`) -> `XmlRateParser` (Serializer + `CbrRatesDenormalizer`).
 - Background warmup: `WarmupRatesCommand` -> `WarmupRatesMessage` -> `async` transport (RabbitMQ) -> `WarmupRatesMessageHandler` -> `RatesProviderInterface` (same cache layer as the API).
 - Swagger UI: `/api/doc` (NelmioApiDocBundle, `config/packages/nelmio_api_doc.yaml`).
 
 ## Data and validation conventions
 - Request date format is strict `Y-m-d` (`CbrRates::RATE_REQUEST_DATE_FORMAT` in `src/Config/CbrRates.php`, constraints in `CbrRateRequestDto`).
-- CBR request date format is `d/m/Y` (`CbrRates::RATE_CBR_DATE_FORMAT`); CBR response date `d.m.Y` is parsed in `CbrRatesDenormalizer`.
+- Date range `1992-07-01` … tomorrow (Moscow time) is checked in `CbrRatesValidator` via `RatesCalendar` (depends on the current date,
+  so it is not a static constraint); out of range -> `400` with `details.date`.
+- CBR request date format is `d/m/Y` (`CbrRates::RATE_CBR_DATE_FORMAT`); CBR response date `d.m.Y` is parsed in `CbrRatesDenormalizer` (`!d.m.Y`: midnight, no time of day).
 - Base currency default is `RUR` (`CbrRates::BASE_CURRENCY_CODE_DEFAULT`); `CbrRatesSupplier` appends a synthetic `RUR` rate with value `1.0000`.
 - `CbrRateDto` keeps CBR values as normalized dot-decimal strings: `value` (price of `nominal` units) and `vunitRate` (price of one unit).
 - Precision: calculations use `RateScale::INTERNAL` (8), output is rounded to `RateScale::DISPLAY` (4) only in `CbrRatesCalculator::property()`; response DTOs do not round.
 - Response shape (`CbrRateResponseDto::toArray()`):
   ```json
   {
-    "date": "2024-01-10",
+    "date": "2024-01-15",
+    "ratesDate": "2024-01-13",
+    "previousRatesDate": "2024-01-12",
     "rate":      { "code": "USD",     "value": 0.0, "valuePrev": 0.0, "diff": 0.0 },
     "baseRate":  { "code": "JPY",     "value": 0.0, "valuePrev": 0.0, "diff": 0.0 },
     "crossRate": { "code": "USD/JPY", "value": 0.0, "valuePrev": 0.0, "diff": 0.0 }
   }
   ```
+  `date` is the requested date, `ratesDate` — the date the CBR set used for `value` took effect,
+  `previousRatesDate` — the same for `valuePrev`. Keep `date` as the requested date: it is part of the public contract.
 - API errors are normalized by `src/Exception/ExceptionHandler.php` (listener on `kernel.exception`):
   ```json
   { "error": { "code": "rate_not_found", "message": "Rate not found.", "details": { "field": "msg" } } }
@@ -42,7 +56,7 @@
   `details` is present only for `ValidationException`.
 - HTTP status policy (`instanceof` mapping, **not** `getCode()`):
   - `ValidationException` -> `400`
-  - `RateNotFoundException` / `PreviousTradingDayNotFoundException` -> `404`
+  - `RateNotFoundException` -> `404`
   - `UpstreamUnavailableException` -> `502`
   - `ParseRatesException` / `InvalidExchangeRateException` (bad data from CBR) -> `502`
   - other `NotFoundHttpException` (unknown route) -> `404` `not_found`
@@ -63,7 +77,6 @@ Each layer throws only its own category:
 |------------------------|-------------------------------------------------------------------|---------------------------|-----------------------------------------|
 | Validation             | `ValidationException` (`src/Exception/`)                          | `BadRequestHttpException` | `CbrRatesValidator`                     |
 | Business not found     | `RateNotFoundException` (`src/Exception/CbrRates/`)               | `NotFoundHttpException`   | `RateFinder`, `CbrRatesCalculator`      |
-| Business not found     | `PreviousTradingDayNotFoundException` (`src/Exception/CbrRates/`) | `NotFoundHttpException`   | `PreviousTradingDayResolver`            |
 | Upstream / integration | `UpstreamUnavailableException` (`src/Exception/CbrRates/`)        | `RuntimeException`        | `CbrHttpClient`                         |
 | Parse                  | `ParseRatesException` (`src/Exception/CbrRates/`)                 | `RuntimeException`        | `XmlRateParser`, `CbrRatesDenormalizer` |
 
@@ -116,7 +129,7 @@ Lifecycle: **build -> run -> warmup**.
   runs `messenger:setup-transports`, then `exec`s `messenger:consume async` with `--time-limit=3600 --memory-limit=256M --limit=1000`;
   `restart: always` restarts it.
 - **Warmup** (explicit, never on startup): `make warmup` (180 days) or `make warmup-days DAYS=30`,
-  or `docker compose exec -u www-data app php bin/console app:cbr:warmup-rates [start-date] --days=N`. Weekends are skipped.
+  or `docker compose exec -u www-data app php bin/console app:cbr:warmup-rates [start-date] --days=N`. Every calendar day is warmed (weekends included).
 - **Makefile conventions**: console targets use `APP_EXEC = docker compose exec -u www-data app`
   (`warmup`, `warmup-days`, `test`, `messenger-stats`, `failed-show`, `failed-retry`).
   `cs-fix` runs as root because it rewrites source files owned by the host user; `cs-check`, `stan` and `shell` also run as root.
@@ -136,11 +149,12 @@ Lifecycle: **build -> run -> warmup**.
 - Contract bindings in `config/services.yaml`:
   - `CbrRatesCalculatorInterface` -> `CbrRatesCalculator`;
   - `CbrRatesSupplierInterface` -> `CbrRatesSupplier`;
-  - `RatesProviderInterface` -> `CachedRatesProvider` (used by `CbrRatesCalculator`, `PreviousTradingDayResolver`, `WarmupRatesMessageHandler`).
+  - `RatesProviderInterface` -> `CachedRatesProvider` (used by `CbrRatesCalculator`, `WarmupRatesMessageHandler`).
 - `CbrRatesSupplier` implements both `CbrRatesSupplierInterface` and `RatesProviderInterface`; `CachedRatesProvider` injects the concrete
-  `CbrRatesSupplier` to avoid a circular alias. Keep the "log and fall back on cache `Throwable`" pattern for new cache decorators.
-- `PreviousTradingDayResolver` walks back one day at a time up to `MAX_LOOKBACK_DAYS = 15` and returns the first date for which
-  `getDailyByDate()` is non-null. It contains no HTTP, XML or cache logic.
+  `CbrRatesSupplier` to avoid a circular alias. Keep the "log and fall back on cache `Throwable`" pattern for new cache decorators
+  (but rethrow `CbrRatesExceptionInterface`: CBR errors are not cache errors).
+- Code that depends on the current date takes `RatesCalendar` (or `Psr\Clock\ClockInterface`); never call `new \DateTimeImmutable('now')` there.
+  Tests use `Symfony\Component\Clock\MockClock`.
 - Async handlers rethrow exceptions to trigger Messenger retry (see `WarmupRatesMessageHandler`).
 - Test layout:
   - `tests/Unit/**` — isolated unit tests with mocks/stubs (mirrors `src/` structure);
@@ -153,8 +167,5 @@ Lifecycle: **build -> run -> warmup**.
 - New tests must not call external services (cbr.ru, Redis, RabbitMQ).
 
 ## Known issues (do not rely on current behaviour)
-- `CbrRatesSupplier` never returns `null` (cbr.ru returns the latest snapshot for any date), so `PreviousTradingDayResolver` effectively returns `date - 1`;
-  the snapshot `tradingDate` is parsed but not used for resolution or cache keys.
-- Future dates are not rejected and return the latest available rates.
 - `cbr_rates.client` has `verify_peer: false` and uses plain HTTP.
 - OpenAPI docs on `CbrController` use legacy `@OA\` docblock annotations (path without `/api/v1`, wrong date example); NelmioApiDocBundle 5 expects PHP attributes.

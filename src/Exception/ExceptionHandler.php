@@ -6,7 +6,6 @@ namespace App\Exception;
 
 use App\Domain\Currency\Exception\InvalidExchangeRateException;
 use App\Exception\CbrRates\ParseRatesException;
-use App\Exception\CbrRates\PreviousTradingDayNotFoundException;
 use App\Exception\CbrRates\RateNotFoundException;
 use App\Exception\CbrRates\UpstreamUnavailableException;
 use Psr\Log\LoggerInterface;
@@ -74,8 +73,7 @@ readonly class ExceptionHandler
     {
         return match (true) {
             $exception instanceof ValidationException => [400, ErrorCode::VALIDATION_ERROR, $exception->getMessage()],
-            $exception instanceof RateNotFoundException,
-            $exception instanceof PreviousTradingDayNotFoundException => [404, ErrorCode::RATE_NOT_FOUND, $exception->getMessage()],
+            $exception instanceof RateNotFoundException => [404, ErrorCode::RATE_NOT_FOUND, $exception->getMessage()],
             $exception instanceof UpstreamUnavailableException => [502, ErrorCode::UPSTREAM_UNAVAILABLE, self::MESSAGE_UPSTREAM_UNAVAILABLE],
             $exception instanceof ParseRatesException,
             $exception instanceof InvalidExchangeRateException => [502, ErrorCode::PARSE_ERROR, self::MESSAGE_PARSE_ERROR],

@@ -6,7 +6,6 @@ namespace App\Tests\Unit\Exception;
 
 use App\Domain\Currency\Exception\InvalidExchangeRateException;
 use App\Exception\CbrRates\ParseRatesException;
-use App\Exception\CbrRates\PreviousTradingDayNotFoundException;
 use App\Exception\CbrRates\RateNotFoundException;
 use App\Exception\CbrRates\UpstreamUnavailableException;
 use App\Exception\ErrorCode;
@@ -114,25 +113,6 @@ class ExceptionHandlerTest extends TestCase
         $body = $this->decodeResponse($event);
         $this->assertSame(ErrorCode::RATE_NOT_FOUND->value, $body['error']['code']);
         $this->assertArrayNotHasKey('details', $body['error']);
-    }
-
-    // -------------------------------------------------------------------------
-    // PreviousTradingDayNotFoundException → 404
-    // -------------------------------------------------------------------------
-
-    public function testPreviousTradingDayNotFoundReturns404WithRateNotFoundCode(): void
-    {
-        $exception = new PreviousTradingDayNotFoundException();
-        $event = $this->makeEvent($exception);
-
-        $this->handler->handleApiException($event);
-
-        $response = $event->getResponse();
-        $this->assertNotNull($response);
-        $this->assertSame(404, $response->getStatusCode());
-
-        $body = $this->decodeResponse($event);
-        $this->assertSame(ErrorCode::RATE_NOT_FOUND->value, $body['error']['code']);
     }
 
     // -------------------------------------------------------------------------

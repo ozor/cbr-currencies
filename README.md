@@ -17,14 +17,14 @@ Symfony 8 / PHP 8.5, кеш в Redis, асинхронный прогрев ис
 
 | Параметр   | Описание                                           | Пример       |
 |------------|----------------------------------------------------|--------------|
-| `date`     | Дата курса (`Y-m-d`)                               | `2024-01-10` |
+| `date`     | Дата курса (`Y-m-d`), с 1992-07-01 до завтра       | `2024-01-10` |
 | `code`     | Трёхбуквенный код валюты                           | `USD`, `EUR` |
 | `baseCode` | Базовая валюта (необязательно, по умолчанию `RUR`) | `EUR`        |
 
 ### Выходные данные
 
 - Курс валюты, курс базовой валюты и кросс-курс на запрошенную дату
-- Значения на предыдущий торговый день и разница с ним
+- Значения по предыдущему набору курсов ЦБ и разница с ним
 
 ---
 
@@ -172,6 +172,8 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 ```json
 {
   "date": "2024-01-10",
+  "ratesDate": "2024-01-10",
+  "previousRatesDate": "2023-12-30",
   "rate": {
     "code": "USD",
     "value": 89.5,
@@ -193,7 +195,12 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 }
 ```
 
-- `rate`, `baseRate` — цена **одной единицы** валюты в рублях на дату и на предыдущий торговый день.
+- `date` — запрошенная дата; `ratesDate` — дата, с которой действует набор курсов ЦБ, использованный для `value`;
+  `previousRatesDate` — то же для `valuePrev`. ЦБ на любую дату отдаёт действующий на неё набор: курс, установленный в пятницу,
+  действует с субботы по понедельник, а в праздники — последний установленный. Поэтому для понедельника 2024-01-15
+  `ratesDate` = 2024-01-13, `previousRatesDate` = 2024-01-12, а для 2024-01-10 предыдущий набор — от 2023-12-30;
+- курс на завтра ЦБ публикует днём: до публикации на завтрашнюю дату вернётся текущий набор, это видно по `ratesDate`;
+- `rate`, `baseRate` — цена **одной единицы** валюты в рублях по текущему и предыдущему наборам курсов.
   ЦБ публикует часть валют за 10, 100 и более единиц (например, JPY — за 100), сервис приводит их к одной единице;
 - `crossRate` — стоимость одной единицы `code` в единицах `baseCode`;
 - расчёт ведётся с точной десятичной арифметикой (brick/math), значения округляются до 4 знаков только при выдаче.
@@ -215,8 +222,8 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 
 | HTTP | `error.code`           | Когда                                    |
 |------|------------------------|------------------------------------------|
-| 400  | `validation_error`     | Неверная дата или код валюты (`details`) |
-| 404  | `rate_not_found`       | Курс или предыдущий торговый день не найден |
+| 400  | `validation_error`     | Неверная дата, дата вне диапазона (с 1992-07-01 до завтра) или неверный код валюты (`details`) |
+| 404  | `rate_not_found`       | У ЦБ нет курса валюты или набора курсов на дату |
 | 404  | `not_found`            | Неизвестный маршрут                      |
 | 405  | `method_not_allowed`   | Неподдерживаемый HTTP-метод (заголовок `Allow`) |
 | 4xx  | `http_error`           | Прочие ошибки клиента                    |
@@ -234,7 +241,7 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 
 ## Warmup исторических данных
 
-Warmup диспатчит сообщения в RabbitMQ (по одному на рабочий день), не ожидая обработки.
+Warmup диспатчит сообщения в RabbitMQ (по одному на каждый календарный день, включая выходные), не ожидая обработки.
 Worker забирает сообщения из очереди и прогревает Redis-кеш асинхронно.
 
 ```bash
@@ -350,7 +357,7 @@ make down             # остановка
 │   ├── Service/CbrRates/         # Калькулятор, HTTP-клиент cbr.ru, XML-парсер, поиск курса
 │   ├── Infrastructure/Cache/     # CachedRatesProvider (Redis)
 │   ├── Domain/
-│   │   ├── Calendar/             # PreviousTradingDayResolver
+│   │   ├── Calendar/             # RatesCalendar: «сегодня» по Москве, допустимые даты, окончательность курсов
 │   │   └── Currency/             # Value objects курсов (brick/math)
 │   ├── Messenger/                # WarmupRatesMessage + handler
 │   ├── Validator/                # Валидация запроса
@@ -373,15 +380,15 @@ GET /api/v1/cbr/rates/{date}/{code}/{baseCode?}
   CbrController
         │
         ▼
-  CbrRatesValidator  ──── ValidationException (400)
+  CbrRatesValidator  ──── ValidationException (400): формат, код валюты, диапазон дат (RatesCalendar)
         │
         ▼
-  CbrRatesCalculator
-        │  ├── RateFinder ─────────────────────── RateNotFoundException (404)
-        │  └── PreviousTradingDayResolver ──────── PreviousTradingDayNotFoundException (404)
+  CbrRatesCalculator: набор на дату + предыдущий набор (tradingDate − 1 день)
+        │  ├── нет набора на дату ─────────────── RateNotFoundException (404)
+        │  └── RateFinder ─────────────────────── RateNotFoundException (404)
         │
         ▼
-  CachedRatesProvider (Redis, TTL 86400)
+  CachedRatesProvider (Redis; прошлые даты — 30 дней, сегодня и завтра — 15 минут)
         │  cache miss ──▶ CbrRatesSupplier
         │                      │── CbrHttpClient ─── UpstreamUnavailableException (502)
         │                      └── XmlRateParser ─── ParseRatesException (502)
@@ -390,7 +397,7 @@ GET /api/v1/cbr/rates/{date}/{code}/{baseCode?}
 
 Async warmup:
   WarmupRatesCommand (app:cbr:warmup-rates --days=N)
-        │ dispatch WarmupRatesMessage per workday
+        │ dispatch WarmupRatesMessage per calendar day
         ▼
   RabbitMQ (async transport)
         ▼
@@ -408,7 +415,7 @@ Async warmup:
 | Symfony Messenger | 8.0                      | Async pipeline        |
 | brick/math        | 0.18                     | Точная десятичная арифметика |
 | RabbitMQ          | 3 (образ `3-management`) | Брокер сообщений      |
-| Redis             | образ `redis:latest`     | Кеш (TTL 86400)       |
+| Redis             | образ `redis:latest`     | Кеш курсов ЦБ         |
 | Nginx             | образ `nginx:latest`     | Веб-сервер            |
 | PHPUnit           | 10.5                     | Тестирование          |
 | PHPStan           | 2 (level 8)              | Статический анализ    |
@@ -420,7 +427,7 @@ Async warmup:
 
 Проект в активной доработке:
 
-- даты в будущем не отклоняются: возвращается последний опубликованный курс;
+- описание API в Swagger UI устарело (путь без `/api/v1`, старый формат даты в примере, нет полей `ratesDate` и `previousRatesDate`);
 
 ---
 
