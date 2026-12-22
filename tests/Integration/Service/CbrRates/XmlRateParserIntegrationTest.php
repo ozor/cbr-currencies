@@ -49,6 +49,13 @@ class XmlRateParserIntegrationTest extends TestCase
         $this->assertSame('2023-10-25', $result->tradingDate->format('Y-m-d'));
     }
 
+    public function testTradingDateHasNoTimeOfDay(): void
+    {
+        $result = $this->parser->parse($this->loadFixture('cbr_rates_sample.xml'));
+
+        $this->assertSame('00:00:00', $result->tradingDate->format('H:i:s'));
+    }
+
     public function testParsesCurrencyList(): void
     {
         $result = $this->parser->parse($this->loadFixture('cbr_rates_sample.xml'));
@@ -84,6 +91,46 @@ class XmlRateParserIntegrationTest extends TestCase
         }
 
         $this->assertSame(['USD' => 1, 'EUR' => 1, 'JPY' => 100], $nominals);
+    }
+
+    // -------------------------------------------------------------------------
+    // Dates without rates — real CBR answers
+    // -------------------------------------------------------------------------
+
+    /**
+     * CBR answer for 2030-06-01 or 1992-06-30: a date, but no Valute elements.
+     */
+    public function testEmptyValCursGivesEmptyRates(): void
+    {
+        $result = $this->parser->parse(
+            '<?xml version="1.0" encoding="UTF-8"?><ValCurs Date="01.05.2030" name="Foreign Currency Market"></ValCurs>'
+        );
+
+        $this->assertSame('2030-05-01', $result->tradingDate->format('Y-m-d'));
+        $this->assertSame([], $result->rates);
+    }
+
+    /**
+     * CBR answer for 1990-01-01: no date and no rates.
+     */
+    public function testErrorInParametersThrowsParseRatesException(): void
+    {
+        $this->expectException(ParseRatesException::class);
+
+        $this->parser->parse("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ValCurs>\nError in parameters\n</ValCurs>");
+    }
+
+    public function testSingleValuteIsParsedAsList(): void
+    {
+        $result = $this->parser->parse(
+            '<?xml version="1.0" encoding="UTF-8"?><ValCurs Date="01.07.1992" name="Foreign Currency Market">'
+            .'<Valute ID="R01235"><NumCode>840</NumCode><CharCode>USD</CharCode><Nominal>1</Nominal>'
+            .'<Name>Доллар США</Name><Value>125,2600</Value><VunitRate>125,26</VunitRate></Valute></ValCurs>'
+        );
+
+        $this->assertCount(1, $result->rates);
+        $this->assertSame('USD', $result->rates[0]->code);
+        $this->assertSame('125.2600', $result->rates[0]->value);
     }
 
     // -------------------------------------------------------------------------

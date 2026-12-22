@@ -4,7 +4,9 @@ namespace App\Infrastructure\Cache;
 
 use App\Config\CbrRates;
 use App\Contract\RatesProviderInterface;
+use App\Domain\Calendar\RatesCalendar;
 use App\Dto\CbrRates\CbrRatesDto;
+use App\Exception\CbrRates\CbrRatesExceptionInterface;
 use App\Service\CbrRates\CbrRatesSupplier;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\Cache\CacheInterface;
@@ -12,9 +14,16 @@ use Symfony\Contracts\Cache\ItemInterface;
 
 readonly class CachedRatesProvider implements RatesProviderInterface
 {
+    /** Rates for past dates never change. */
+    public const int FINAL_RATES_TTL = 30 * 24 * 3600;
+
+    /** Today's and tomorrow's rates: CBR publishes tomorrow's set during the day. */
+    public const int FRESH_RATES_TTL = 15 * 60;
+
     public function __construct(
         private CacheInterface $cache,
         private CbrRatesSupplier $innerProvider,
+        private RatesCalendar $calendar,
         private LoggerInterface $logger,
     ) {
     }
@@ -39,7 +48,9 @@ readonly class CachedRatesProvider implements RatesProviderInterface
                         'cache_key' => $cacheKey,
                     ]);
 
-                    $item->expiresAfter(86400);
+                    $item->expiresAfter(
+                        $this->calendar->isFinal($date) ? self::FINAL_RATES_TTL : self::FRESH_RATES_TTL
+                    );
 
                     $result = $this->innerProvider->getDailyByDate($date);
 
@@ -57,6 +68,9 @@ readonly class CachedRatesProvider implements RatesProviderInterface
                     return $result;
                 }
             );
+        } catch (CbrRatesExceptionInterface $e) {
+            // CBR errors from the inner provider are not cache errors: calling CBR again would not help.
+            throw $e;
         } catch (\Throwable $e) {
             $this->logger->error('Cache error, falling back to direct provider call', [
                 'cache_key' => $cacheKey,

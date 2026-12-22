@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Service\CbrRates;
 
 use App\Contract\RatesProviderInterface;
-use App\Domain\Calendar\PreviousTradingDayResolver;
 use App\Dto\CbrRates\CbrRateRequestDto;
 use App\Dto\CbrRates\CbrRatesDto;
 use App\Service\CbrRates\CbrRateNormalizer;
@@ -20,7 +19,8 @@ use Symfony\Component\Serializer\Serializer;
 
 /**
  * Full calculation pipeline on a real CBR XML fixture: XML -> CbrRatesDto -> ExchangeRate -> response DTO.
- * No HTTP, cache or broker: the same parsed snapshot is returned for every date.
+ * No HTTP, cache or broker: the same parsed snapshot is returned for every date,
+ * so the current and the previous rates are equal.
  */
 class CbrRatesCalculatorIntegrationTest extends TestCase
 {
@@ -45,7 +45,6 @@ class CbrRatesCalculatorIntegrationTest extends TestCase
         $this->calculator = new CbrRatesCalculator(
             $provider,
             new RateFinder(new NullLogger()),
-            new PreviousTradingDayResolver($provider),
             new CbrRateNormalizer(),
         );
     }
@@ -57,5 +56,6 @@ class CbrRatesCalculatorIntegrationTest extends TestCase
         // Fixture: USD 93,1234 per 1; JPY 61,2300 per 100 -> 0.6123 per 1; 93.1234 / 0.6123 = 152.0878…
         $this->assertSame(0.6123, $result->getBaseRate()->getValue());
         $this->assertSame(152.0879, $result->getCrossRate()->getValue());
+        $this->assertSame('2023-10-25', $result->getRatesDate()->format('Y-m-d'));
     }
 }

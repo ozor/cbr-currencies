@@ -64,31 +64,14 @@ class WarmupRatesCommandTest extends TestCase
         $this->assertStringContainsString('2024-01-10', $output);
     }
 
-    public function testExecuteSkipsWeekends(): void
+    public function testExecuteDispatchesMessageForEveryCalendarDay(): void
     {
-        // 2024-01-14 — воскресенье, период 7 дней содержит оба выходных
-        $this->messageBus->expects($this->atLeast(1))
-            ->method('dispatch')
-            ->willReturn($this->envelope);
-
-        $this->commandTester->execute([
-            'start-date' => '2024-01-14',
-            '--days' => '7',
-        ]);
-
-        $output = $this->commandTester->getDisplay();
-        $this->assertStringContainsString('Пропуск', $output);
-        $this->assertEquals(Command::SUCCESS, $this->commandTester->getStatusCode());
-    }
-
-    public function testExecuteDispatchesCorrectNumberOfWorkdayMessages(): void
-    {
-        // Период 2024-01-08 (пн) … 2024-01-14 (вс): 7 дней, из них 5 рабочих
-        $dispatchCount = 0;
+        // Период 2024-01-08 (пн) … 2024-01-14 (вс): 7 дней, включая субботу и воскресенье
+        $dates = [];
         $this->messageBus
             ->method('dispatch')
-            ->willReturnCallback(function () use (&$dispatchCount) {
-                ++$dispatchCount;
+            ->willReturnCallback(function (WarmupRatesMessage $message) use (&$dates) {
+                $dates[] = $message->date->format('Y-m-d');
 
                 return $this->envelope;
             });
@@ -98,7 +81,11 @@ class WarmupRatesCommandTest extends TestCase
             '--days' => '7',
         ]);
 
-        $this->assertEquals(5, $dispatchCount);
+        $this->assertSame(
+            ['2024-01-14', '2024-01-13', '2024-01-12', '2024-01-11', '2024-01-10', '2024-01-09', '2024-01-08'],
+            $dates,
+        );
+        $this->assertStringNotContainsString('Пропуск', $this->commandTester->getDisplay());
         $this->assertEquals(Command::SUCCESS, $this->commandTester->getStatusCode());
     }
 
