@@ -1,107 +1,115 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controller;
 
-use App\Config\CbrRates;
 use App\Contract\CbrRatesCalculatorInterface;
 use App\Dto\CbrRates\CbrRateRequestDto;
 use App\Validator\CbrRates\CbrRatesValidatorInterface;
-use OpenApi\Annotations as OA;
+use OpenApi\Attributes as OA;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 
+/**
+ * OpenAPI: parameters and error responses shared by both endpoints are declared on the class,
+ * reusable schemas (RatesResponse, RateValues, Error) live in config/packages/nelmio_api_doc.yaml.
+ */
 #[Route('/cbr')]
+#[OA\Tag(name: 'CBR rates')]
+#[OA\Parameter(
+    name: 'date',
+    description: 'Rate date, from 1992-07-01 to tomorrow (Moscow time).',
+    in: 'path',
+    required: true,
+    schema: new OA\Schema(type: 'string', format: 'date'),
+    example: '2024-01-15',
+)]
+#[OA\Parameter(
+    name: 'code',
+    description: 'ISO 4217 code of the currency.',
+    in: 'path',
+    required: true,
+    schema: new OA\Schema(type: 'string', pattern: '^[A-Z]{3}$'),
+    example: 'USD',
+)]
+#[OA\Response(
+    response: 400,
+    description: 'Wrong date format, date out of range or unknown currency code (`validation_error`, see `details`).',
+    content: new OA\JsonContent(ref: '#/components/schemas/Error'),
+)]
+#[OA\Response(
+    response: 404,
+    description: 'CBR has no rates for the date or no rate for the currency (`rate_not_found`).',
+    content: new OA\JsonContent(ref: '#/components/schemas/Error'),
+)]
+#[OA\Response(
+    response: 502,
+    description: 'cbr.ru is unavailable (`upstream_unavailable`) or returned invalid data (`parse_error`).',
+    content: new OA\JsonContent(ref: '#/components/schemas/Error'),
+)]
+#[OA\Response(
+    response: 500,
+    description: 'Unexpected error (`internal_error`).',
+    content: new OA\JsonContent(ref: '#/components/schemas/Error'),
+)]
 class CbrController extends AbstractController
 {
-    /**
-     * @OA\Get(
-     *      path="/cbr/rates/{date}/{code}/{baseCode}",
-     *      description="Get currency rate"
-     * )
-     *
-     * @OA\Parameter(
-     *      name="date",
-     *      description="Rate date",
-     *      in="path",
-     *      required=true,
-     *
-     *      @OA\Schema(type="string")
-     * ),
-     *
-     * @OA\Parameter(
-     *      name="code",
-     *      description="Currency code",
-     *      in="path",
-     *      required=true,
-     *
-     *      @OA\Schema(type="string")
-     * ),
-     *
-     * @OA\Parameter(
-     *      name="baseCode",
-     *      description="Base currency code",
-     *      in="path",
-     *      required=false,
-     *
-     *      @OA\Schema(type="string")
-     * ),
-     *
-     * @OA\Response(
-     *      response=200,
-     *      description="OK",
-     *
-     *      @OA\JsonContent(
-     *
-     *          @OA\Property(property="date", type="string", example="20/10/2021"),
-     *          @OA\Property(property="rate", type="object",
-     *              @OA\Property(property="code", description="Rate currency code", type="string", example="USD"),
-     *              @OA\Property(property="value", description="Rate value", type="number", example=1.2345),
-     *              @OA\Property(property="valuePrev", description="Previous day rate value", type="number", example=1.2345),
-     *              @OA\Property(property="diff", description="Values difference with date and previous day", type="number", example=0.0001),
-     *          ),
-     *          @OA\Property(property="baseRate", type="object",
-     *              @OA\Property(property="code", description="Base rate currency code", type="string", example="JPY"),
-     *              @OA\Property(property="value", description="Base rate value", type="number", example=1.2345),
-     *              @OA\Property(property="valuePrev", description="Previous day base rate value", type="number", example=1.2345),
-     *              @OA\Property(property="diff", description="Values difference with date and previous day", type="number", example=0.0001),
-     *          ),
-     *          @OA\Property(property="crossRate", type="object",
-     *              @OA\Property(property="code", description="Cross rate currencies pair code", type="string", example="USD/JPY"),
-     *              @OA\Property(property="value", description="Cross rate value", type="number", example=1.2345),
-     *              @OA\Property(property="valuePrev", description="Previous day cross rate value", type="number", example=1.2345),
-     *              @OA\Property(property="diff", description="Values difference with date and previous day", type="number", example=0.0001),
-     *          )
-     *      )
-     * ),
-     *
-     * @OA\Response(
-     *    response=400,
-     *    description="Bad request",
-     * ),
-     * @OA\Response(
-     *    response=404,
-     *    description="Not found",
-     * ),
-     * @OA\Response(
-     *    response=500,
-     *    description="Internal error",
-     * )
-     */
-    #[Route('/rates/{date}/{code}/{baseCode}', name: 'app_currency_with_base', methods: ['GET'])]
     #[Route('/rates/{date}/{code}', name: 'app_currency', methods: ['GET'])]
-    public function rates(
+    #[OA\Get(
+        description: 'Rate of one unit of the currency in roubles (`RUR`) and its change against the previous CBR rates.',
+        summary: 'Currency rate in roubles',
+    )]
+    #[OA\Response(
+        response: 200,
+        description: 'Rates of the currency, of the rouble and the cross rate.',
+        content: new OA\JsonContent(ref: '#/components/schemas/RatesResponse'),
+    )]
+    public function rate(
         CbrRatesValidatorInterface $validator,
         CbrRatesCalculatorInterface $calculator,
         string $date,
         string $code,
-        string $baseCode = CbrRates::BASE_CURRENCY_CODE_DEFAULT,
     ): JsonResponse {
-        $rateRequestDto = new CbrRateRequestDto($date, $code, $baseCode);
-        $validator->validate($rateRequestDto);
+        return $this->respond($validator, $calculator, new CbrRateRequestDto($date, $code));
+    }
 
-        return $this->json(
-            $calculator->calculate($rateRequestDto)->toArray()
-        );
+    #[Route('/rates/{date}/{code}/{baseCode}', name: 'app_currency_with_base', methods: ['GET'])]
+    #[OA\Get(
+        description: 'Rate of one unit of the currency in units of the base currency and its change against the previous CBR rates.',
+        summary: 'Cross rate of two currencies',
+    )]
+    #[OA\Parameter(
+        name: 'baseCode',
+        description: 'ISO 4217 code of the base currency (`RUR` for roubles).',
+        in: 'path',
+        required: true,
+        schema: new OA\Schema(type: 'string', pattern: '^[A-Z]{3}$'),
+        example: 'EUR',
+    )]
+    #[OA\Response(
+        response: 200,
+        description: 'Rates of both currencies and the cross rate.',
+        content: new OA\JsonContent(ref: '#/components/schemas/RatesResponse'),
+    )]
+    public function crossRate(
+        CbrRatesValidatorInterface $validator,
+        CbrRatesCalculatorInterface $calculator,
+        string $date,
+        string $code,
+        string $baseCode,
+    ): JsonResponse {
+        return $this->respond($validator, $calculator, new CbrRateRequestDto($date, $code, $baseCode));
+    }
+
+    private function respond(
+        CbrRatesValidatorInterface $validator,
+        CbrRatesCalculatorInterface $calculator,
+        CbrRateRequestDto $request,
+    ): JsonResponse {
+        $validator->validate($request);
+
+        return $this->json($calculator->calculate($request)->toArray());
     }
 }

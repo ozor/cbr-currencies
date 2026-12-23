@@ -2,8 +2,99 @@ nelmio_api_doc:
     documentation:
         info:
             title: CBR Rates API
-            description: Получение курсов, кроскурсов ЦБ РФ, используя API ЦБ РФ [www.cbr.ru](http://www.cbr.ru/)
+            description: |
+                Currency rates and cross rates of the Central Bank of Russia ([cbr.ru](https://www.cbr.ru/)).
+
+                For any date CBR returns the rates **in force** on it: the rates set on Friday are in force
+                from Saturday to Monday, on holidays the last set rates are in force. `ratesDate` shows the date
+                the rates used for `value` took effect, `previousRatesDate` — the same for `valuePrev`.
+
+                Values are prices of **one unit** of a currency (CBR quotes some currencies per 10, 100 or more units),
+                calculated with exact decimal arithmetic and rounded to 4 decimal places.
             version: 1.0.0
+        components:
+            schemas:
+                RatesResponse:
+                    type: object
+                    required: [date, ratesDate, previousRatesDate, rate, baseRate, crossRate]
+                    properties:
+                        date:
+                            type: string
+                            format: date
+                            description: Requested date.
+                        ratesDate:
+                            type: string
+                            format: date
+                            description: Date the CBR rates used for `value` took effect (may be earlier than `date` on weekends and holidays).
+                        previousRatesDate:
+                            type: string
+                            format: date
+                            description: Date the CBR rates used for `valuePrev` took effect (the set in force before `ratesDate`).
+                        rate:
+                            $ref: '#/components/schemas/RateValues'
+                        baseRate:
+                            $ref: '#/components/schemas/RateValues'
+                        crossRate:
+                            $ref: '#/components/schemas/RateValues'
+                    example:
+                        date: '2024-01-15'
+                        ratesDate: '2024-01-13'
+                        previousRatesDate: '2024-01-12'
+                        rate: { code: USD, value: 88.1324, valuePrev: 88.7818, diff: -0.6494 }
+                        baseRate: { code: EUR, value: 96.7517, valuePrev: 97.5401, diff: -0.7884 }
+                        crossRate: { code: USD/EUR, value: 0.9109, valuePrev: 0.9102, diff: 0.0007 }
+                RateValues:
+                    type: object
+                    description: |
+                        `rate` and `baseRate` — price of one unit of the currency in roubles;
+                        `crossRate` — price of one unit of `code` in units of `baseCode`.
+                    required: [code, value, valuePrev, diff]
+                    properties:
+                        code:
+                            type: string
+                            description: Currency code, or `CODE/BASE` for the cross rate.
+                        value:
+                            type: number
+                            description: Value by the rates of `ratesDate`.
+                        valuePrev:
+                            type: number
+                            description: Value by the rates of `previousRatesDate`.
+                        diff:
+                            type: number
+                            description: '`value - valuePrev`, calculated before rounding (may differ from the rounded values by 0.0001).'
+                Error:
+                    type: object
+                    required: [error]
+                    properties:
+                        error:
+                            type: object
+                            required: [code, message]
+                            properties:
+                                code:
+                                    type: string
+                                    enum:
+                                        - validation_error
+                                        - rate_not_found
+                                        - not_found
+                                        - method_not_allowed
+                                        - http_error
+                                        - upstream_unavailable
+                                        - parse_error
+                                        - internal_error
+                                message:
+                                    type: string
+                                    description: Human-readable message; a fixed generic text for 5xx errors.
+                                details:
+                                    type: object
+                                    description: Only for `validation_error`, field name -> message.
+                                    additionalProperties:
+                                        type: string
+                    example:
+                        error:
+                            code: validation_error
+                            message: Request validation error
+                            details:
+                                date: Date must be between 1992-07-01 and 2024-01-16.
     areas: # to filter documented areas
         path_patterns:
-            - ^/api(?!/doc$) # Accepts routes under /api except /api/doc
+            - ^/api/v1/ # Only the API itself, not the documentation routes

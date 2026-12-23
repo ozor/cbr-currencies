@@ -69,6 +69,7 @@ jobs:
       - name: API responds through nginx
         run: |
           curl -fsS http://localhost:8090/api/doc > /dev/null
+          curl -fsS http://localhost:8090/api/doc.json | grep -qF '"/api/v1/cbr/rates/{date}/{code}/{baseCode}"'
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8090/api/v1/cbr/rates/not-a-date/USD)
           test "$code" = "400"
       - name: Worker is running
