@@ -27,8 +27,8 @@
   CBR errors (`CbrRatesExceptionInterface`) are rethrown; on any other `Throwable` it logs and falls back to a direct `CbrRatesSupplier` call.
 - Cache miss: `CbrRatesSupplier` -> `CbrHttpClient` (scoped client `cbr_rates.client`) -> `XmlRateParser` (Serializer + `CbrRatesDenormalizer`).
 - Background warmup: `WarmupRatesCommand` -> `WarmupRatesMessage` -> `async` transport (RabbitMQ) -> `WarmupRatesMessageHandler` -> `RatesProviderInterface` (same cache layer as the API).
-- API docs (NelmioApiDocBundle 5, swagger-php 4): Swagger UI `/api/doc`, JSON spec `/api/doc.json`; only `^/api/v1/` routes are documented.
-  - Only PHP attributes (`OpenApi\Attributes as OA`) are read; docblock `@OA\` annotations are ignored (doctrine/annotations is not installed).
+- API docs (NelmioApiDocBundle 5, swagger-php 7): Swagger UI `/api/doc`, JSON spec `/api/doc.json`; only `^/api/v1/` routes are documented.
+  - Only PHP attributes (`OpenApi\Attributes as OA`) are supported; docblock `@OA\` annotations are not read.
   - `CbrController` has two actions (`rate`, `crossRate`), one per route, so that each path documents exactly its own path parameters.
     Shared path parameters (`date`, `code`) and error responses are class attributes; Nelmio applies them to every route of the controller.
   - Reusable schemas `RatesResponse`, `RateValues`, `Error` (with the `ErrorCode` enum values) live in `config/packages/nelmio_api_doc.yaml`.
@@ -90,7 +90,6 @@ Each layer throws only its own category:
 - All of them implement `CbrRatesExceptionInterface`.
 - Domain value objects throw `InvalidExchangeRateException` (mapped to `502 parse_error`: invalid data from CBR)
   and `\InvalidArgumentException` from `CurrencyCode` (not mapped, results in `500`) (`src/Domain/Currency/`).
-- Legacy classes `CbrProviderException`, `CbrRatesParseException`, `CbrRateNotFoundException`, `RequestValidationException` are unused. Do not use them in new code; prefer deleting them.
 
 ## Domain currency model
 - `src/Domain/Currency/` contains `ExchangeRate`, `CurrencyCode`, `ExchangeRateValue`, `ExchangeRateDelta`, `RateScale` (arbitrary precision via `brick/math`, internal scale 8, display scale 4).
@@ -102,7 +101,7 @@ Each layer throws only its own category:
 ## Messaging and integration boundaries
 - RabbitMQ DSN: `MESSENGER_TRANSPORT_DSN` (`.env`); transports `async` and `failed` in `config/packages/messenger.yaml` (`failure_transport: failed`, retry 3x with backoff).
 - Only `WarmupRatesMessage` is routed (to `async`); there is no sync Messenger path.
-- HTTP client `cbr_rates.client` (`config/packages/framework.yaml`): base URI `http://www.cbr.ru`, retries on network errors / 429 / 500.
+- HTTP client `cbr_rates.client` (`config/packages/framework.yaml`): base URI `https://www.cbr.ru` (TLS verified), retries on network errors / 429 / 500.
 - Messenger handler logs go to the `messenger` Monolog channel (`config/packages/monolog.yaml`).
 - In the `test` env: `async` transport is `in-memory://`, cache adapter is `cache.adapter.filesystem` — tests need neither RabbitMQ nor Redis.
 
@@ -127,6 +126,8 @@ Lifecycle: **build -> run -> warmup**.
   The host user (`HOST_UID`, exported by the Makefile from `id -u`, default `1000`) gets `rwX` on `var/` via ACL,
   including files created later, so the IDE can manage cache and logs without `sudo`.
   Do not run console commands as root: they create root-owned files in `var/`.
+- **Docker images** are pinned to versions (`nginx:1.30`, `redis:8.12`, `rabbitmq:3.13-management`, `php:8.5-fpm`); do not use `latest`.
+- **PHPUnit config** is `phpunit.xml.dist` (committed); `phpunit.xml` is git-ignored for local overrides.
 - **Git in containers**: the image marks `/var/www/html` as `safe.directory`, so composer/git work as root
   on the bind-mounted project owned by the host user.
 - **App entrypoint** (`docker/php-fpm/docker-entrypoint.sh`): fails fast if `vendor/autoload.php` is missing,
@@ -141,7 +142,7 @@ Lifecycle: **build -> run -> warmup**.
   (`warmup`, `warmup-days`, `test`, `messenger-stats`, `failed-show`, `failed-retry`).
   `cs-fix` runs as root because it rewrites source files owned by the host user; `cs-check`, `stan` and `shell` also run as root.
   Nested calls use `$(MAKE)`.
-  `test` clears the test container cache first (`APP_DEBUG=false` in `phpunit.xml` means a stale container is never rebuilt).
+  `test` clears the test container cache first (`APP_DEBUG=false` in `phpunit.xml.dist` means a stale container is never rebuilt).
   PHPUnit stores its cache in `var/cache/phpunit`.
 - **Quality checks**: `make full-check` (stan + cs-check + test) or `docker compose exec app composer check`.
   Separately: `make stan` (PHPStan level 8, `phpstan.dist.neon`), `make cs-check` / `make cs-fix` (php-cs-fixer), `make test` (PHPUnit).
@@ -172,6 +173,3 @@ Lifecycle: **build -> run -> warmup**.
 - Controller scenarios are covered by `tests/Functional/Controller/CbrControllerFunctionalTest.php`: a mock `CbrRatesCalculatorInterface`
   is injected via `static::getContainer()->set()` (the service is `public: true` in the `when@test` block of `config/services.yaml`); no real requests to cbr.ru.
 - New tests must not call external services (cbr.ru, Redis, RabbitMQ).
-
-## Known issues (do not rely on current behaviour)
-- `cbr_rates.client` has `verify_peer: false` and uses plain HTTP.

@@ -419,9 +419,10 @@ Async warmup:
 | Symfony           | 8.0                      | Веб-фреймворк         |
 | Symfony Messenger | 8.0                      | Async pipeline        |
 | brick/math        | 0.18                     | Точная десятичная арифметика |
-| RabbitMQ          | 3 (образ `3-management`) | Брокер сообщений      |
-| Redis             | образ `redis:latest`     | Кеш курсов ЦБ         |
-| Nginx             | образ `nginx:latest`     | Веб-сервер            |
+| RabbitMQ          | 3.13 (образ `3.13-management`) | Брокер сообщений |
+| Redis             | 8.12                     | Кеш курсов ЦБ         |
+| Nginx             | 1.30                     | Веб-сервер            |
+| NelmioApiDocBundle | 5 (swagger-php 7)       | OpenAPI, Swagger UI   |
 | PHPUnit           | 10.5                     | Тестирование          |
 | PHPStan           | 2 (level 8)              | Статический анализ    |
 | PHP CS Fixer      | 3                        | Code style            |
@@ -434,3 +435,9 @@ Async warmup:
 - [RabbitMQ Tutorials](https://www.rabbitmq.com/tutorials)
 - [Redis Documentation](https://redis.io/docs/)
 - [Сервисы ЦБ РФ для разработчиков](https://www.cbr.ru/development/)
+
+---
+
+## Лицензия
+
+[MIT](LICENSE)

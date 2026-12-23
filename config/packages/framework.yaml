@@ -21,8 +21,7 @@ framework:
     http_client:
         scoped_clients:
             cbr_rates.client:
-                base_uri: 'http://www.cbr.ru'
-                verify_peer: false
+                base_uri: 'https://www.cbr.ru'
                 retry_failed:
                     http_codes:
                         0: ['GET', 'HEAD']    # retry network errors if request method is GET or HEAD

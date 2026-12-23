@@ -67,7 +67,7 @@ services:
 
   nginx:
     restart: always
-    image: nginx:latest
+    image: nginx:1.30
     volumes:
       - "./docker/nginx/conf.d:/etc/nginx/conf.d:ro"
       - *volume_root_project
@@ -81,7 +81,7 @@ services:
 
   redis:
     restart: always
-    image: redis:latest
+    image: redis:8.12
     volumes:
       - "redis-data:/data"
     # ports: removed — reachable only inside the docker network (redis:6379)
@@ -96,7 +96,7 @@ services:
 
   rabbitmq:
     restart: always
-    image: rabbitmq:3-management
+    image: rabbitmq:3.13-management
     volumes:
       - "rabbitmq-data:/var/lib/rabbitmq"
     ports:
