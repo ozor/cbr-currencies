@@ -167,30 +167,30 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 
 ### Примеры ответов
 
-**Успешный ответ** (значения условные):
+**Успешный ответ** (реальные курсы ЦБ, `GET /api/v1/cbr/rates/2024-01-15/USD/EUR`):
 
 ```json
 {
-  "date": "2024-01-10",
-  "ratesDate": "2024-01-10",
-  "previousRatesDate": "2023-12-30",
+  "date": "2024-01-15",
+  "ratesDate": "2024-01-13",
+  "previousRatesDate": "2024-01-12",
   "rate": {
     "code": "USD",
-    "value": 89.5,
-    "valuePrev": 89.15,
-    "diff": 0.35
+    "value": 88.1324,
+    "valuePrev": 88.7818,
+    "diff": -0.6494
   },
   "baseRate": {
     "code": "EUR",
-    "value": 98.2,
-    "valuePrev": 97.9,
-    "diff": 0.3
+    "value": 96.7517,
+    "valuePrev": 97.5401,
+    "diff": -0.7884
   },
   "crossRate": {
     "code": "USD/EUR",
-    "value": 0.9114,
-    "valuePrev": 0.9106,
-    "diff": 0.0008
+    "value": 0.9109,
+    "valuePrev": 0.9102,
+    "diff": 0.0007
   }
 }
 ```
@@ -233,9 +233,14 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 
 Для ошибок `5xx` клиент получает только общее сообщение; подробности пишутся в лог.
 
-### Документация API (Swagger UI)
+### Документация API (OpenAPI)
 
-`http://localhost:8090/api/doc`
+- Swagger UI: `http://localhost:8090/api/doc`
+- спецификация OpenAPI в JSON: `http://localhost:8090/api/doc.json`
+
+Описание собирается NelmioApiDocBundle из атрибутов `OpenApi\Attributes` в `CbrController`; общие схемы
+(`RatesResponse`, `RateValues`, `Error`) лежат в `config/packages/nelmio_api_doc.yaml`.
+Соответствие спецификации реальному API (пути, параметры, ответы, коды ошибок) проверяет `ApiDocFunctionalTest`.
 
 ---
 
@@ -366,7 +371,7 @@ make down             # остановка
 └── tests/
     ├── Unit/                     # Unit-тесты
     ├── Integration/              # Парсинг XML на фикстуре
-    └── Functional/               # WebTestCase для контроллера
+    └── Functional/               # WebTestCase: API и спецификация OpenAPI
 ```
 
 ---
@@ -420,14 +425,6 @@ Async warmup:
 | PHPUnit           | 10.5                     | Тестирование          |
 | PHPStan           | 2 (level 8)              | Статический анализ    |
 | PHP CS Fixer      | 3                        | Code style            |
-
----
-
-## Известные ограничения
-
-Проект в активной доработке:
-
-- описание API в Swagger UI устарело (путь без `/api/v1`, старый формат даты в примере, нет полей `ratesDate` и `previousRatesDate`);
 
 ---
 

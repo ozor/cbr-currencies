@@ -6,7 +6,8 @@
 - Keep this file in sync with the code: if you change a class name, path, Docker setup or Make target mentioned here, update this file in the same commit.
 
 ## Big picture architecture
-- HTTP entrypoint: `GET /api/v1/cbr/rates/{date}/{code}/{baseCode?}` in `src/Controller/CbrController.php`
+- HTTP entrypoints in `src/Controller/CbrController.php`: `GET /api/v1/cbr/rates/{date}/{code}` (action `rate`, route `app_currency`)
+  and `GET /api/v1/cbr/rates/{date}/{code}/{baseCode}` (action `crossRate`, route `app_currency_with_base`)
   (the `/api/v1` prefix comes from `config/routes/attributes.yaml`, the controller itself is mapped to `/cbr`).
 - API flow: controller -> `CbrRatesValidator` -> `CbrRatesCalculator` -> `CachedRatesProvider` -> `CbrRatesSupplier` -> cbr.ru.
 - Responsibilities:
@@ -26,7 +27,13 @@
   CBR errors (`CbrRatesExceptionInterface`) are rethrown; on any other `Throwable` it logs and falls back to a direct `CbrRatesSupplier` call.
 - Cache miss: `CbrRatesSupplier` -> `CbrHttpClient` (scoped client `cbr_rates.client`) -> `XmlRateParser` (Serializer + `CbrRatesDenormalizer`).
 - Background warmup: `WarmupRatesCommand` -> `WarmupRatesMessage` -> `async` transport (RabbitMQ) -> `WarmupRatesMessageHandler` -> `RatesProviderInterface` (same cache layer as the API).
-- Swagger UI: `/api/doc` (NelmioApiDocBundle, `config/packages/nelmio_api_doc.yaml`).
+- API docs (NelmioApiDocBundle 5, swagger-php 4): Swagger UI `/api/doc`, JSON spec `/api/doc.json`; only `^/api/v1/` routes are documented.
+  - Only PHP attributes (`OpenApi\Attributes as OA`) are read; docblock `@OA\` annotations are ignored (doctrine/annotations is not installed).
+  - `CbrController` has two actions (`rate`, `crossRate`), one per route, so that each path documents exactly its own path parameters.
+    Shared path parameters (`date`, `code`) and error responses are class attributes; Nelmio applies them to every route of the controller.
+  - Reusable schemas `RatesResponse`, `RateValues`, `Error` (with the `ErrorCode` enum values) live in `config/packages/nelmio_api_doc.yaml`.
+    When `CbrRateResponseDto::toArray()` or `ErrorCode` changes, update them: `tests/Functional/Controller/ApiDocFunctionalTest.php` checks
+    paths, parameters, responses, required response fields and that the error code enum matches `ErrorCode::cases()`.
 
 ## Data and validation conventions
 - Request date format is strict `Y-m-d` (`CbrRates::RATE_REQUEST_DATE_FORMAT` in `src/Config/CbrRates.php`, constraints in `CbrRateRequestDto`).
@@ -159,7 +166,7 @@ Lifecycle: **build -> run -> warmup**.
 - Test layout:
   - `tests/Unit/**` — isolated unit tests with mocks/stubs (mirrors `src/` structure);
   - `tests/Integration/**` — e.g. `XmlRateParserIntegrationTest` with the fixture `tests/Integration/fixtures/cbr_rates_sample.xml`;
-  - `tests/Functional/**` — `WebTestCase` tests.
+  - `tests/Functional/**` — `WebTestCase` tests (`CbrControllerFunctionalTest` for the API, `ApiDocFunctionalTest` for the OpenAPI spec).
 - `ExceptionHandler` is covered by `tests/Unit/Exception/ExceptionHandlerTest.php` (all error categories, HTTP status, `error.code`, `details`,
   hidden 5xx messages, `Allow` header for 405, JSON content type); routing errors (404/405) are also covered by the functional test.
 - Controller scenarios are covered by `tests/Functional/Controller/CbrControllerFunctionalTest.php`: a mock `CbrRatesCalculatorInterface`
@@ -168,4 +175,3 @@ Lifecycle: **build -> run -> warmup**.
 
 ## Known issues (do not rely on current behaviour)
 - `cbr_rates.client` has `verify_peer: false` and uses plain HTTP.
-- OpenAPI docs on `CbrController` use legacy `@OA\` docblock annotations (path without `/api/v1`, wrong date example); NelmioApiDocBundle 5 expects PHP attributes.
