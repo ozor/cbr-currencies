@@ -24,7 +24,7 @@ use Psr\Log\LoggerInterface;
  *  - CBR returns the set in force since Saturday 2024-01-13 (set on Friday, used on Sat, Sun and Mon);
  *  - the previous set is the one in force on 2024-01-12, the day before 2024-01-13.
  */
-class CbrRatesDailyCalculatorTest extends TestCase
+class CbrRatesCalculatorTest extends TestCase
 {
     private const string DATE = '2024-01-15';
     private const string RATES_DATE = '2024-01-13';

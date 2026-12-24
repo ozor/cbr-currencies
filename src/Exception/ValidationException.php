@@ -7,7 +7,7 @@ namespace App\Exception;
 use App\Exception\CbrRates\CbrRatesExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
-class ValidationException extends BadRequestHttpException implements CbrRatesExceptionInterface, ValidationExceptionInterface
+final class ValidationException extends BadRequestHttpException implements CbrRatesExceptionInterface, ValidationExceptionInterface
 {
     /** @param array<string, string> $errors */
     public function __construct(private readonly array $errors)

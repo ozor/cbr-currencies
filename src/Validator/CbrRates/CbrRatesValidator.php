@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Validator\CbrRates;
 
 use App\Config\CbrRates;
@@ -8,7 +10,7 @@ use App\Dto\CbrRates\CbrRateRequestDto;
 use App\Exception\ValidationException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
-readonly class CbrRatesValidator implements CbrRatesValidatorInterface
+final readonly class CbrRatesValidator implements CbrRatesValidatorInterface
 {
     public function __construct(
         private ValidatorInterface $symfonyValidator,

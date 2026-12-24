@@ -29,26 +29,16 @@ services:
         tags:
             - { name: kernel.event_listener, event: kernel.exception, method: handleApiException }
 
-
-
     App\Contract\CbrRatesCalculatorInterface:
         class: App\Service\CbrRates\CbrRatesCalculator
-        autowire: true
-        public: true
 
-    App\Contract\CbrRatesSupplierInterface:
-        class: App\Service\CbrRates\CbrRatesSupplier
-        autowire: true
-        public: true
-
+    # Two implementations (CbrRatesSupplier, CachedRatesProvider): consumers get the cached one.
     App\Contract\RatesProviderInterface:
         class: App\Infrastructure\Cache\CachedRatesProvider
-        autowire: true
-        public: true
-
 
 when@test:
     services:
+        # Public so that functional tests can replace it with a mock (static::getContainer()->set()).
         App\Contract\CbrRatesCalculatorInterface:
             class: App\Service\CbrRates\CbrRatesCalculator
             autowire: true

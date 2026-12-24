@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exception\CbrRates;
 
-class ParseRatesException extends \RuntimeException implements CbrRatesExceptionInterface
+final class ParseRatesException extends \RuntimeException implements CbrRatesExceptionInterface
 {
     public function __construct(string $message = 'Failed to parse CBR rates XML.', int $code = 0, ?\Throwable $previous = null)
     {

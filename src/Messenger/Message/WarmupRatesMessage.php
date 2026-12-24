@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Messenger\Message;
 
 /**
- * Сообщение для асинхронного прогрева snapshot'а курсов валют на конкретную дату.
- * Отправляется командой WarmupRatesCommand и обрабатывается WarmupRatesMessageHandler.
+ * Asks to warm up the cached CBR rates snapshot for one date.
+ * Dispatched by WarmupRatesCommand, handled asynchronously by WarmupRatesMessageHandler.
  */
 final readonly class WarmupRatesMessage
 {

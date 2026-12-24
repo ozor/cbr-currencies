@@ -54,7 +54,7 @@ use Symfony\Component\Routing\Attribute\Route;
     description: 'Unexpected error (`internal_error`).',
     content: new OA\JsonContent(ref: '#/components/schemas/Error'),
 )]
-class CbrController extends AbstractController
+final class CbrController extends AbstractController
 {
     #[Route('/rates/{date}/{code}', name: 'app_currency', methods: ['GET'])]
     #[OA\Get(

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Service\CbrRates;
 
 use App\Config\CbrRates;
@@ -7,6 +9,9 @@ use App\Exception\CbrRates\UpstreamUnavailableException;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
+/**
+ * Not final: unit tests mock it.
+ */
 class CbrHttpClient
 {
     private const string URL_DAILY = '/scripts/XML_daily.asp';

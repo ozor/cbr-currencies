@@ -9,6 +9,9 @@ use App\Exception\CbrRates\ParseRatesException;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\SerializerInterface;
 
+/**
+ * Not final: unit tests mock it.
+ */
 class XmlRateParser
 {
     private const string FORMAT_XML = 'xml';
