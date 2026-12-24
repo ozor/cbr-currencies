@@ -131,7 +131,7 @@ Lifecycle: **build -> run -> warmup**.
   The host user (`HOST_UID`, exported by the Makefile from `id -u`, default `1000`) gets `rwX` on `var/` via ACL,
   including files created later, so the IDE can manage cache and logs without `sudo`.
   Do not run console commands as root: they create root-owned files in `var/`.
-- **Docker images** are pinned to versions (`nginx:1.30`, `redis:8.12`, `rabbitmq:3.13-management`, `php:8.5-fpm`, `composer/composer:2.11-bin`); do not use `latest`.
+- **Docker images** are pinned to versions (`nginx:1.30`, `redis:8.12`, `rabbitmq:4.4-management`, `php:8.5-fpm`, `composer/composer:2.11-bin`); do not use `latest`.
 - **PHPUnit config** is `phpunit.xml.dist` (committed); `phpunit.xml` is git-ignored for local overrides.
 - **Git in containers**: the image marks `/var/www/html` as `safe.directory`, so composer/git work as root
   on the bind-mounted project owned by the host user.
@@ -160,7 +160,12 @@ Lifecycle: **build -> run -> warmup**.
   to upgrade, change it and run `composer update "symfony/*" --with-all-dependencies`.
 - **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit, `composer audit` and a Docker `smoke` job:
   `docker compose up --build -d --wait`, `/api/doc` responds, an invalid date returns `400` through nginx (no calls to cbr.ru),
-  `worker` is running, `var/cache` and `var/log` are owned by `www-data`. On failure the job prints `docker compose logs`.
+  `worker` is running and not restarting, `messenger:stats` reaches RabbitMQ, `var/cache` and `var/log` are owned by `www-data`.
+  On failure the job prints `docker compose logs`.
+- **RabbitMQ data** (`rabbitmq-data` volume) is disposable: queues hold only warmup messages. RabbitMQ supports in-place upgrades
+  only between adjacent series (e.g. 3.13 -> 4.2 -> 4.4), so after a major image upgrade recreate the volume
+  (`docker compose down` + `docker volume rm <project>_rabbitmq-data`) instead of migrating it.
+  Messenger queues are durable classic queues; keep them so (transient non-exclusive queues and global QoS are denied by default since 4.3).
 - **README** exists in two languages: `README.md` (English, main) and `README.ru.md` (Russian).
   Keep them in sync: any change to one goes to the other in the same commit.
 - **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`,
