@@ -88,6 +88,12 @@ jobs:
           test "$code" = "400"
       - name: Worker is running
         run: test -n "$(docker compose ps --status running -q worker)"
+      - name: Messenger reaches RabbitMQ
+        # The worker has set up the transports; a crash loop (e.g. a queue declaration rejected by the broker) shows as restarts.
+        run: |
+          docker compose exec -T -u www-data app php bin/console messenger:stats | grep -q async
+          sleep 5
+          test "$(docker inspect -f '{{.RestartCount}}' "$(docker compose ps -q worker)")" = "0"
       - name: var/ is owned by www-data
         run: docker compose exec -T app sh -c 'test "$(stat -c %U var/cache var/log | sort -u)" = "www-data"'
       - if: failure()

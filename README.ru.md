@@ -349,7 +349,7 @@ make audit      # composer audit: известные уязвимости в з�
 ```
 
 CI (GitHub Actions) запускает code style, PHPStan, PHPUnit, `composer audit` и smoke-тест Docker-стека
-(`docker compose up --wait` + запросы через nginx, проверка worker и прав на `var/`).
+(`docker compose up --wait` + запросы через nginx, проверка worker и его подключения к RabbitMQ, прав на `var/`).
 
 ---
 
@@ -472,7 +472,7 @@ Async warmup:
 | Symfony           | 8.2                      | Веб-фреймворк         |
 | Symfony Messenger | 8.2                      | Async pipeline        |
 | brick/math        | 0.18                     | Точная десятичная арифметика |
-| RabbitMQ          | 3.13 (образ `3.13-management`) | Брокер сообщений |
+| RabbitMQ          | 4.4 (образ `4.4-management`)   | Брокер сообщений |
 | Redis             | 8.12                     | Кеш курсов ЦБ         |
 | Nginx             | 1.30                     | Веб-сервер            |
 | NelmioApiDocBundle | 5 (swagger-php 7)       | OpenAPI, Swagger UI   |

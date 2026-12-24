@@ -349,7 +349,7 @@ make audit      # composer audit: known vulnerabilities in dependencies
 ```
 
 CI (GitHub Actions) runs code style, PHPStan, PHPUnit, `composer audit` and a smoke test of the Docker stack
-(`docker compose up --wait` + requests through nginx, worker and `var/` permission checks).
+(`docker compose up --wait` + requests through nginx, the worker and its connection to RabbitMQ, `var/` permissions).
 
 ---
 
@@ -472,7 +472,7 @@ Async warmup:
 | Symfony            | 8.2                            | Web framework            |
 | Symfony Messenger  | 8.2                            | Async pipeline           |
 | brick/math         | 0.18                           | Exact decimal arithmetic |
-| RabbitMQ           | 3.13 (`3.13-management` image) | Message broker           |
+| RabbitMQ           | 4.4 (`4.4-management` image)   | Message broker           |
 | Redis              | 8.12                           | CBR rates cache          |
 | Nginx              | 1.30                           | Web server               |
 | NelmioApiDocBundle | 5 (swagger-php 7)              | OpenAPI, Swagger UI      |
