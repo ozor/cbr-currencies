@@ -45,6 +45,15 @@ class WarmupRatesCommandTest extends TestCase
         $this->commandTester = new CommandTester(new WarmupRatesCommand($this->messageBus, $calendar));
     }
 
+    /**
+     * Command output with line breaks and padding collapsed: SymfonyStyle wraps long messages
+     * by the terminal width, which differs between machines (80 columns in CI).
+     */
+    private function display(): string
+    {
+        return (string) preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+    }
+
     public function testByDefaultQueues180DaysUpToTodayInMoscow(): void
     {
         $this->commandTester->execute([]);
@@ -52,7 +61,7 @@ class WarmupRatesCommandTest extends TestCase
         $this->assertSame(Command::SUCCESS, $this->commandTester->getStatusCode());
         $this->assertCount(180, $this->dispatchedDates);
         $this->assertSame('2024-01-16', $this->dispatchedDates[0]);
-        $this->assertStringContainsString('Queued 180 warmup messages.', $this->commandTester->getDisplay());
+        $this->assertStringContainsString('Queued 180 warmup messages.', $this->display());
     }
 
     public function testQueuesEveryCalendarDayIncludingWeekends(): void
@@ -89,7 +98,7 @@ class WarmupRatesCommandTest extends TestCase
 
         $this->assertSame(Command::FAILURE, $this->commandTester->getStatusCode());
         $this->assertSame([], $this->dispatchedDates);
-        $this->assertStringContainsString('between 1992-07-01 and 2024-01-17', $this->commandTester->getDisplay());
+        $this->assertStringContainsString('between 1992-07-01 and 2024-01-17', $this->display());
     }
 
     /**
@@ -110,6 +119,6 @@ class WarmupRatesCommandTest extends TestCase
 
         $this->assertSame(Command::FAILURE, $this->commandTester->getStatusCode());
         $this->assertSame([], $this->dispatchedDates);
-        $this->assertStringContainsString('--days must be a positive integer.', $this->commandTester->getDisplay());
+        $this->assertStringContainsString('--days must be a positive integer.', $this->display());
     }
 }
