@@ -1,8 +1,16 @@
 name: CI
 
 on:
+  # Feature branches are checked through their pull request; master is checked again after every merge.
   push:
+    branches: [master]
   pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request cancels its previous, now outdated run; runs on master always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   cs:
