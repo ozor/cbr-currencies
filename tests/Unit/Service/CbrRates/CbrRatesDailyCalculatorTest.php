@@ -187,18 +187,30 @@ class CbrRatesDailyCalculatorTest extends TestCase
         $this->givenSnapshots(
             current: [
                 new CbrRateDto('JPY', 100, '61.2300', '0.6123'),
-                new CbrRateDto('RUR', 1, '1.0000', '1.0000'),
             ],
             previous: [
                 new CbrRateDto('JPY', 100, '61.0000', '0.6100'),
-                new CbrRateDto('RUR', 1, '1.0000', '1.0000'),
             ],
         );
 
         $result = $this->createCalculator()->calculate($this->request('JPY', CbrRates::BASE_CURRENCY_CODE_DEFAULT));
 
         $this->assertEquals(new CbrRateResponsePropertyDto('JPY', 0.6123, 0.61, 0.0023), $result->getRate());
-        $this->assertEquals(new CbrRateResponsePropertyDto('JPY/RUR', 0.6123, 0.61, 0.0023), $result->getCrossRate());
+        $this->assertEquals(new CbrRateResponsePropertyDto('RUB', 1.0, 1.0, 0.0), $result->getBaseRate());
+        $this->assertEquals(new CbrRateResponsePropertyDto('JPY/RUB', 0.6123, 0.61, 0.0023), $result->getCrossRate());
+    }
+
+    public function testLegacyRurCodeIsAnAliasOfRub(): void
+    {
+        $this->givenSnapshots(
+            current: [new CbrRateDto('USD', 1, '90.0000', '90.0000')],
+            previous: [new CbrRateDto('USD', 1, '89.5000', '89.5000')],
+        );
+
+        $result = $this->createCalculator()->calculate($this->request('USD', CbrRates::LEGACY_BASE_CURRENCY_CODE));
+
+        $this->assertEquals(new CbrRateResponsePropertyDto('RUB', 1.0, 1.0, 0.0), $result->getBaseRate());
+        $this->assertEquals(new CbrRateResponsePropertyDto('USD/RUB', 90.0, 89.5, 0.5), $result->getCrossRate());
     }
 
     public function testCrossRateOfCurrencyToItselfIsOne(): void
@@ -247,6 +259,7 @@ class CbrRatesDailyCalculatorTest extends TestCase
         );
 
         $this->expectException(RateNotFoundException::class);
+        $this->expectExceptionMessage('CBR has no rate for EUR (rates in force from 2024-01-13).');
 
         $this->createCalculator()->calculate($this->request('USD', 'EUR'));
     }

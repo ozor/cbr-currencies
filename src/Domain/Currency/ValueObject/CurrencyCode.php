@@ -9,7 +9,7 @@ namespace App\Domain\Currency\ValueObject;
  */
 final readonly class CurrencyCode
 {
-    private const CODE_PATTERN = '/^[A-Z]{3}$/';
+    private const string CODE_PATTERN = '/^[A-Z]{3}$/';
 
     private string $value;
 

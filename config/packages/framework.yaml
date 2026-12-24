@@ -27,6 +27,9 @@ framework:
                         0: ['GET', 'HEAD']    # retry network errors if request method is GET or HEAD
                         429: true             # retry all responses with 429 status code
                         500: ['GET', 'HEAD']
+                        502: ['GET', 'HEAD']
+                        503: ['GET', 'HEAD']
+                        504: ['GET', 'HEAD']
                     max_retries: 3
                     delay: 1000
                     multiplier: 3

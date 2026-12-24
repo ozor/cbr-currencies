@@ -25,7 +25,7 @@ class CbrRateNormalizerTest extends TestCase
         $exchangeRate = $normalizer->normalize($rate);
 
         self::assertSame('USD', $exchangeRate->currencyCode()->value());
-        self::assertSame('RUR', $exchangeRate->baseCurrencyCode()->value());
+        self::assertSame('RUB', $exchangeRate->baseCurrencyCode()->value());
     }
 
     public function testNormalizesValuePerUnitFromValueAndNominal(): void

@@ -60,7 +60,6 @@ class CachedRatesProviderTest extends TestCase
         $date = new \DateTimeImmutable('2024-03-15');
         $expectedRates = new CbrRatesDto($date, [
             new CbrRateDto('USD', 1, '90.0000', '89.5000'),
-            new CbrRateDto('RUR', 1, '1.0000', '1.0000'),
         ]);
 
         $this->cache->expects($this->once())
@@ -88,7 +87,6 @@ class CachedRatesProviderTest extends TestCase
 
         $expectedRates = new CbrRatesDto($date, [
             new CbrRateDto('USD', 1, '90.0000', '89.5000'),
-            new CbrRateDto('RUR', 1, '1.0000', '1.0000'),
         ]);
 
         // Expect the XML parser to be called once (inner provider -> parser)
@@ -142,7 +140,6 @@ class CachedRatesProviderTest extends TestCase
 
         $expectedRates = new CbrRatesDto($date, [
             new CbrRateDto('USD', 1, '90.0000', '89.5000'),
-            new CbrRateDto('RUR', 1, '1.0000', '1.0000'),
         ]);
 
         $this->cache->expects($this->once())

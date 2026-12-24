@@ -9,8 +9,8 @@ namespace App\Domain\Currency\ValueObject;
  */
 final class RateScale
 {
-    public const INTERNAL = 8;
-    public const DISPLAY = 4;
+    public const int INTERNAL = 8;
+    public const int DISPLAY = 4;
 
     /**
      * Prevents instantiation because this class only contains calculation policy constants.

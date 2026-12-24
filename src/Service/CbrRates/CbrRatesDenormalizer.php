@@ -11,13 +11,13 @@ use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 
 class CbrRatesDenormalizer implements DenormalizerInterface
 {
-    public const DATE = '@Date';
-    public const DATE_FORMAT = '!d.m.Y';
-    public const VALUTE = 'Valute';
-    public const CODE = 'CharCode';
-    public const NOMINAL = 'Nominal';
-    public const VALUE = 'Value';
-    public const VUNIT_RATE = 'VunitRate';
+    public const string DATE = '@Date';
+    public const string DATE_FORMAT = '!d.m.Y';
+    public const string VALUTE = 'Valute';
+    public const string CODE = 'CharCode';
+    public const string NOMINAL = 'Nominal';
+    public const string VALUE = 'Value';
+    public const string VUNIT_RATE = 'VunitRate';
 
     public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): CbrRatesDto
     {

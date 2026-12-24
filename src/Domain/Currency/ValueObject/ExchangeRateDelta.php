@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Currency\ValueObject;
 
 use Brick\Math\BigDecimal;
+use Brick\Math\Exception\MathException;
 use Brick\Math\RoundingMode;
 
 /**
@@ -65,16 +66,25 @@ final readonly class ExchangeRateDelta
         return $this->value;
     }
 
+    /**
+     * @throws MathException
+     */
     public function isNegative(): bool
     {
         return $this->value->isLessThan(BigDecimal::zero());
     }
 
+    /**
+     * @throws MathException
+     */
     public function isZero(): bool
     {
         return $this->value->isEqualTo(BigDecimal::zero());
     }
 
+    /**
+     * @throws MathException
+     */
     public function isPositive(): bool
     {
         return $this->value->isGreaterThan(BigDecimal::zero());
