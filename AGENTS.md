@@ -158,7 +158,9 @@ Lifecycle: **build -> run -> warmup**.
   (`config.audit.ignore`) with the reason as the value; add a new one only with a concrete reason why it does not affect the app.
 - **Symfony version** is set by `extra.symfony.require` in `composer.json` (Flex limits all `symfony/*` packages to it);
   to upgrade, change it and run `composer update "symfony/*" --with-all-dependencies`.
-- **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit, `composer audit` and a Docker `smoke` job:
+- **CI** (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `master` and manually (`workflow_dispatch`);
+  a new push to a pull request cancels its outdated run. `master` is protected by a ruleset: changes only via pull requests
+  merged with a merge commit, all CI jobs must pass. Jobs: code style, PHPStan, PHPUnit, `composer audit` and a Docker `smoke` job:
   `docker compose up --build -d --wait`, `/api/doc` responds, an invalid date returns `400` through nginx (no calls to cbr.ru),
   `worker` is running and not restarting, `messenger:stats` reaches RabbitMQ, `var/cache` and `var/log` are owned by `www-data`.
   On failure the job prints `docker compose logs`.
