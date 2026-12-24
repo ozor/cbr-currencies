@@ -9,7 +9,7 @@ use App\Dto\CbrRates\CbrRatesDto;
 use App\Exception\CbrRates\ParseRatesException;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 
-class CbrRatesDenormalizer implements DenormalizerInterface
+final class CbrRatesDenormalizer implements DenormalizerInterface
 {
     public const string DATE = '@Date';
     public const string DATE_FORMAT = '!d.m.Y';

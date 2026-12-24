@@ -6,7 +6,7 @@ framework:
         transports:
             # https://symfony.com/doc/current/messenger.html#transport-configuration
 
-            # Асинхронный транспорт через RabbitMQ
+            # Asynchronous transport over RabbitMQ
             async:
                 dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
                 options:
@@ -24,7 +24,7 @@ framework:
                     multiplier: 2
                     max_delay: 10000
 
-            # Транспорт для failed сообщений
+            # Transport for failed messages
             failed:
                 dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
                 options:
@@ -36,12 +36,12 @@ framework:
                             binding_keys: [ failed ]
 
         routing:
-            # Warmup snapshot'ов курсов ЦБ РФ выполняется АСИНХРОННО через RabbitMQ
+            # CBR rates warmup runs ASYNCHRONOUSLY through RabbitMQ
             'App\Messenger\Message\WarmupRatesMessage': async
 
 when@test:
     framework:
         messenger:
             transports:
-                # В тестовом окружении используем in-memory транспорт
+                # In-memory transport in the test environment
                 async: 'in-memory://'

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exception\CbrRates;
 
-class UpstreamUnavailableException extends \RuntimeException implements CbrRatesExceptionInterface
+final class UpstreamUnavailableException extends \RuntimeException implements CbrRatesExceptionInterface
 {
     public function __construct(string $message = 'CBR upstream unavailable.', int $code = 0, ?\Throwable $previous = null)
     {

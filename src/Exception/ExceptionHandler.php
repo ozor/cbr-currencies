@@ -22,7 +22,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * Messages of 5xx errors are never exposed to the client: they may contain internal details
  * (hosts, SQL, parser output). The original exception is logged instead.
  */
-readonly class ExceptionHandler
+final readonly class ExceptionHandler
 {
     private const string MESSAGE_INTERNAL_ERROR = 'Internal server error.';
     private const string MESSAGE_UPSTREAM_UNAVAILABLE = 'CBR service is unavailable.';

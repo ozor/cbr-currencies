@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Service\CbrRates;
 
-use App\Contract\CbrRatesSupplierInterface;
 use App\Contract\RatesProviderInterface;
 use App\Dto\CbrRates\CbrRatesDto;
 use App\Exception\CbrRates\ParseRatesException;
 use App\Exception\CbrRates\UpstreamUnavailableException;
 
-readonly class CbrRatesSupplier implements CbrRatesSupplierInterface, RatesProviderInterface
+final readonly class CbrRatesSupplier implements RatesProviderInterface
 {
     public function __construct(
         private CbrHttpClient $cbrHttpClient,

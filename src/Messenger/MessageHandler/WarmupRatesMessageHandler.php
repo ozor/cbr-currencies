@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Messenger\MessageHandler;
 
 use App\Contract\RatesProviderInterface;
@@ -9,12 +11,12 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 /**
- * Обработчик warmup use case: прогревает дневной snapshot курсов через RatesProviderInterface.
- * За RatesProviderInterface стоит CachedRatesProvider, поэтому warmup прогревает
- * тот же cache layer, из которого читает sync API.
+ * Warms up the daily rates snapshot through RatesProviderInterface.
+ * RatesProviderInterface is CachedRatesProvider, so warmup fills the same cache
+ * that the API reads from.
  */
 #[AsMessageHandler]
-readonly class WarmupRatesMessageHandler
+final readonly class WarmupRatesMessageHandler
 {
     public function __construct(
         private RatesProviderInterface $ratesProvider,
@@ -53,7 +55,7 @@ readonly class WarmupRatesMessageHandler
                 'trace' => $exception->getTraceAsString(),
             ]);
 
-            throw $exception; // Re-throw для retry механизма Messenger
+            throw $exception; // Rethrow so that Messenger retries the message
         }
     }
 }

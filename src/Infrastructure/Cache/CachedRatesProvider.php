@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Infrastructure\Cache;
 
 use App\Config\CbrRates;
@@ -12,7 +14,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 
-readonly class CachedRatesProvider implements RatesProviderInterface
+final readonly class CachedRatesProvider implements RatesProviderInterface
 {
     /** Rates for past dates never change. */
     public const int FINAL_RATES_TTL = 30 * 24 * 3600;

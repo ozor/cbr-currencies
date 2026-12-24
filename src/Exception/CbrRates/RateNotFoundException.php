@@ -6,7 +6,7 @@ namespace App\Exception\CbrRates;
 
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
-class RateNotFoundException extends NotFoundHttpException implements CbrRatesExceptionInterface
+final class RateNotFoundException extends NotFoundHttpException implements CbrRatesExceptionInterface
 {
     public function __construct(string $message = 'Rate not found.')
     {

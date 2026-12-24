@@ -8,13 +8,13 @@ if [ ! -f vendor/autoload.php ]; then
   exit 1
 fi
 
-# Инициализация транспортов (идемпотентная операция)
+# Set up the transports (idempotent)
 php bin/console messenger:setup-transports
 
 echo "Worker transports ready. Starting consumer..."
 
-# Запуск consumer.
-# Docker restart policy (restart: always) обеспечивает перезапуск при выходе.
+# Start the consumer.
+# The Docker restart policy (restart: always) restarts it when it exits.
 exec php bin/console messenger:consume async \
   --time-limit=3600 \
   --memory-limit=256M \

@@ -113,6 +113,8 @@ Each layer throws only its own category:
 Lifecycle: **build -> run -> warmup**.
 
 - **Build**: `make build` (`docker compose build`). `composer`, `app` and `worker` share one build config (`x-php-build` in `docker-compose.yaml`).
+  The image holds only PHP, its extensions, Composer (pinned `composer/composer:2.11-bin`) and the entrypoints:
+  sources and `vendor/` are never copied into it (see **Dependencies**).
 - **Dependencies**: `vendor/` is bind-mounted from the host (`./` is mounted into `/var/www/html`, no separate `vendor` mount) so the IDE can see it.
   The one-shot `composer` service runs `composer install` on every `docker compose up`; `app` starts only after it
   exits successfully (`depends_on: condition: service_completed_successfully`). Never run `composer install` from `app` and `worker` concurrently.
@@ -129,7 +131,7 @@ Lifecycle: **build -> run -> warmup**.
   The host user (`HOST_UID`, exported by the Makefile from `id -u`, default `1000`) gets `rwX` on `var/` via ACL,
   including files created later, so the IDE can manage cache and logs without `sudo`.
   Do not run console commands as root: they create root-owned files in `var/`.
-- **Docker images** are pinned to versions (`nginx:1.30`, `redis:8.12`, `rabbitmq:3.13-management`, `php:8.5-fpm`); do not use `latest`.
+- **Docker images** are pinned to versions (`nginx:1.30`, `redis:8.12`, `rabbitmq:3.13-management`, `php:8.5-fpm`, `composer/composer:2.11-bin`); do not use `latest`.
 - **PHPUnit config** is `phpunit.xml.dist` (committed); `phpunit.xml` is git-ignored for local overrides.
 - **Git in containers**: the image marks `/var/www/html` as `safe.directory`, so composer/git work as root
   on the bind-mounted project owned by the host user.
@@ -143,7 +145,8 @@ Lifecycle: **build -> run -> warmup**.
   or `docker compose exec -u www-data app php bin/console app:cbr:warmup-rates [start-date] --days=N`. Every calendar day is warmed (weekends included).
   The period ends on `start-date` (`Y-m-d`, today via `RatesCalendar` by default) and goes back `N` days;
   an invalid or out-of-range `start-date` or a non-positive `--days` fails the command without dispatching anything.
-- **Makefile conventions**: console targets use `APP_EXEC = docker compose exec -u www-data app`
+- **Makefile conventions**: comments are bilingual, English line first, Russian line right below it; keep both when editing.
+  Console targets use `APP_EXEC = docker compose exec -u www-data app`
   (`warmup`, `warmup-days`, `test`, `messenger-stats`, `failed-show`, `failed-retry`).
   `cs-fix` runs as root because it rewrites source files owned by the host user; `cs-check`, `stan` and `shell` also run as root.
   Nested calls use `$(MAKE)`.
@@ -164,12 +167,14 @@ Lifecycle: **build -> run -> warmup**.
   `rm-cache` (removes `var/cache/*` from the container as `www-data`; works on hosts without ACL support).
 
 ## Project-specific coding/test patterns
-- Use `declare(strict_types=1)`, `readonly` classes/DTOs and constructor promotion.
+- Code, comments, logs and console output are in English (the only Russian texts are `README.ru.md` and the Russian lines of the `Makefile`).
+- Every PHP file starts with `declare(strict_types=1)` (enforced by the php-cs-fixer rule `declare_strict_types`).
+- Classes are `final` (and `readonly` where possible), with constructor promotion. Exceptions: `Kernel` (Symfony convention)
+  and `CbrHttpClient`, `XmlRateParser` (mocked in unit tests).
 - Contract bindings in `config/services.yaml`:
   - `CbrRatesCalculatorInterface` -> `CbrRatesCalculator`;
-  - `CbrRatesSupplierInterface` -> `CbrRatesSupplier`;
   - `RatesProviderInterface` -> `CachedRatesProvider` (used by `CbrRatesCalculator`, `WarmupRatesMessageHandler`).
-- `CbrRatesSupplier` implements both `CbrRatesSupplierInterface` and `RatesProviderInterface`; `CachedRatesProvider` injects the concrete
+- `CbrRatesSupplier` also implements `RatesProviderInterface`; `CachedRatesProvider` injects the concrete
   `CbrRatesSupplier` to avoid a circular alias. Keep the "log and fall back on cache `Throwable`" pattern for new cache decorators
   (but rethrow `CbrRatesExceptionInterface`: CBR errors are not cache errors).
 - Code that depends on the current date takes `RatesCalendar` (or `Psr\Clock\ClockInterface`); never call `new \DateTimeImmutable('now')` there.
