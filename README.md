@@ -3,7 +3,7 @@
 ![CI](https://github.com/ozor/cbr-currencies/actions/workflows/ci.yml/badge.svg)
 
 Сервис для получения курсов валют и кросс-курсов Центрального Банка России (cbr.ru):
-Symfony 8 / PHP 8.5, кеш в Redis, асинхронный прогрев исторических данных через RabbitMQ и Symfony Messenger.
+Symfony 8.2 / PHP 8.5, кеш в Redis, асинхронный прогрев исторических данных через RabbitMQ и Symfony Messenger.
 
 ## Задача
 
@@ -293,9 +293,10 @@ make stan       # PHPStan, level 8
 make cs-check   # проверка code style (php-cs-fixer, dry-run)
 make cs-fix     # автоисправление стиля
 make test       # PHPUnit
+make audit      # composer audit: известные уязвимости в зависимостях
 ```
 
-CI (GitHub Actions) запускает code style, PHPStan, PHPUnit и smoke-тест Docker-стека
+CI (GitHub Actions) запускает code style, PHPStan, PHPUnit, `composer audit` и smoke-тест Docker-стека
 (`docker compose up --wait` + запросы через nginx, проверка worker и прав на `var/`).
 
 ---
@@ -343,7 +344,7 @@ make down             # остановка
 ```
 ├── Makefile                      # Операционные команды
 ├── docker-compose.yaml           # Оркестрация контейнеров
-├── .github/workflows/ci.yml      # CI: code style, PHPStan, PHPUnit, smoke-тест
+├── .github/workflows/ci.yml      # CI: code style, PHPStan, PHPUnit, composer audit, smoke-тест
 ├── docker/
 │   ├── nginx/conf.d/             # Nginx конфигурация
 │   └── php-fpm/
@@ -416,8 +417,8 @@ Async warmup:
 | Технология        | Версия                   | Роль                  |
 |-------------------|--------------------------|-----------------------|
 | PHP               | 8.5                      | Основной язык         |
-| Symfony           | 8.0                      | Веб-фреймворк         |
-| Symfony Messenger | 8.0                      | Async pipeline        |
+| Symfony           | 8.2                      | Веб-фреймворк         |
+| Symfony Messenger | 8.2                      | Async pipeline        |
 | brick/math        | 0.18                     | Точная десятичная арифметика |
 | RabbitMQ          | 3.13 (образ `3.13-management`) | Брокер сообщений |
 | Redis             | 8.12                     | Кеш курсов ЦБ         |
