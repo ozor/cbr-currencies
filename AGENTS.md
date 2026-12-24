@@ -153,6 +153,8 @@ Lifecycle: **build -> run -> warmup**.
 - **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit, `composer audit` and a Docker `smoke` job:
   `docker compose up --build -d --wait`, `/api/doc` responds, an invalid date returns `400` through nginx (no calls to cbr.ru),
   `worker` is running, `var/cache` and `var/log` are owned by `www-data`. On failure the job prints `docker compose logs`.
+- **README** exists in two languages: `README.md` (English, main) and `README.ru.md` (Russian).
+  Keep them in sync: any change to one goes to the other in the same commit.
 - **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`,
   `rm-cache` (removes `var/cache/*` from the container as `www-data`; works on hosts without ACL support).
 
