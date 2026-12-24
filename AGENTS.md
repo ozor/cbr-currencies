@@ -1,7 +1,7 @@
 # AGENTS Guide (cbr-currencies)
 
 ## Scope and source of truth
-- Single Symfony 8 / PHP 8.5 application in the repository root (`src/`, `config/`, `tests/`, `docker/`).
+- Single Symfony 8.2 / PHP 8.5 application in the repository root (`src/`, `config/`, `tests/`, `docker/`).
 - When docs conflict, trust runtime config/code first: `config/packages/*.yaml`, `config/routes/*.yaml`, `config/services.yaml`, `src/**`, `docker-compose.yaml`.
 - Keep this file in sync with the code: if you change a class name, path, Docker setup or Make target mentioned here, update this file in the same commit.
 
@@ -146,7 +146,11 @@ Lifecycle: **build -> run -> warmup**.
   PHPUnit stores its cache in `var/cache/phpunit`.
 - **Quality checks**: `make full-check` (stan + cs-check + test) or `docker compose exec app composer check`.
   Separately: `make stan` (PHPStan level 8, `phpstan.dist.neon`), `make cs-check` / `make cs-fix` (php-cs-fixer), `make test` (PHPUnit).
-- **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit and a Docker `smoke` job:
+- **Dependency audit**: `make audit` (`composer audit --locked`, also a CI job). Ignored advisories live in `composer.json`
+  (`config.audit.ignore`) with the reason as the value; add a new one only with a concrete reason why it does not affect the app.
+- **Symfony version** is set by `extra.symfony.require` in `composer.json` (Flex limits all `symfony/*` packages to it);
+  to upgrade, change it and run `composer update "symfony/*" --with-all-dependencies`.
+- **CI** (`.github/workflows/ci.yml`): code style, PHPStan, PHPUnit, `composer audit` and a Docker `smoke` job:
   `docker compose up --build -d --wait`, `/api/doc` responds, an invalid date returns `400` through nginx (no calls to cbr.ru),
   `worker` is running, `var/cache` and `var/log` are owned by `www-data`. On failure the job prints `docker compose logs`.
 - **Other Make targets**: `down`, `restart`, `logs-app`, `logs-worker`, `shell`, `ps`,

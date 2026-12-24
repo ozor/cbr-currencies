@@ -1,6 +1,6 @@
 .PHONY: build up build-up down restart composer-install \
         warmup warmup-days \
-        test stan cs-check cs-fix full-check \
+        test stan cs-check cs-fix full-check audit \
         logs-app logs-worker shell ps messenger-stats failed-show failed-retry rm-cache
 
 # Консольные команды, которые пишут в var/, выполняются от www-data (см. AGENTS.md).
@@ -80,6 +80,10 @@ cs-fix:
 ## Все проверки: статанализ + стиль + тесты
 full-check:
 	$(MAKE) stan cs-check test
+
+## Проверка composer.lock на известные уязвимости (исключения с причинами — в composer.json, config.audit.ignore)
+audit:
+	docker compose run --rm composer audit --locked
 
 # ──────────────────────────────────────────────
 #  Операционные команды

@@ -40,6 +40,11 @@
             "symfony/flex": true,
             "symfony/runtime": true
         },
+        "audit": {
+            "ignore": {
+                "GHSA-8hxw-46gv-qcm9": "predis 2.x, fixed only in 3.7.1+. Affects parsing of MONITOR output; the app uses Redis only as a cache and never runs MONITOR. symfony/cache 8.2 is tested with predis ^1.1|^2.0."
+            }
+        },
         "sort-packages": true
     },
     "autoload": {
@@ -88,7 +93,7 @@
     "extra": {
         "symfony": {
             "allow-contrib": false,
-            "require": "8.0.*"
+            "require": "8.2.*"
         }
     },
     "require-dev": {
