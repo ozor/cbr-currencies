@@ -22,25 +22,23 @@ class CbrRatesSupplierTest extends TestCase
     /** @var MockObject&XmlRateParser */
     private XmlRateParser $xmlRateParser;
 
-    private CbrRatesDto $parsedDto;
-    private CbrRatesDto $expectedFinalDto;
-
     public function setUp(): void
     {
         $this->date = new \DateTimeImmutable('2023-10-25');
-
-        $usd = new CbrRateDto('USD', 1, '73.1234', '73.1234');
-        $rur = new CbrRateDto('RUR', 1, '1.0000', '1.0000');
-        $this->parsedDto = new CbrRatesDto($this->date, [$usd]);
-        $this->expectedFinalDto = new CbrRatesDto($this->date, [$usd, $rur]);
 
         $this->cbrHttpClient = $this->createMock(CbrHttpClient::class);
         $this->xmlRateParser = $this->createMock(XmlRateParser::class);
     }
 
-    public function testGetDailyByDate(): void
+    private function supplier(): CbrRatesSupplier
+    {
+        return new CbrRatesSupplier($this->cbrHttpClient, $this->xmlRateParser);
+    }
+
+    public function testReturnsRatesAsPublishedByCbr(): void
     {
         $xmlContent = '<ValCurs></ValCurs>';
+        $parsed = new CbrRatesDto($this->date, [new CbrRateDto('USD', 1, '73.1234', '73.1234')]);
 
         $this->cbrHttpClient
             ->expects($this->once())
@@ -52,25 +50,17 @@ class CbrRatesSupplierTest extends TestCase
             ->expects($this->once())
             ->method('parse')
             ->with($xmlContent)
-            ->willReturn($this->parsedDto);
+            ->willReturn($parsed);
 
-        $supplier = new CbrRatesSupplier($this->cbrHttpClient, $this->xmlRateParser);
-
-        $result = $supplier->getDailyByDate($this->date);
-
-        $this->assertEquals($this->expectedFinalDto, $result);
+        // No synthetic rouble rate: RateFinder provides it, so cached snapshots hold only CBR data.
+        $this->assertSame($parsed, $this->supplier()->getDailyByDate($this->date));
     }
 
-    public function testSupplierAddsBaseCurrency(): void
+    public function testReturnsNullWhenCbrHasNoRatesForDate(): void
     {
-        $this->cbrHttpClient->method('getDailyXmlByDate')->willReturn('<ValCurs></ValCurs>');
-        $this->xmlRateParser->method('parse')->willReturn($this->parsedDto);
+        $this->cbrHttpClient->method('getDailyXmlByDate')->willReturn('<ValCurs/>');
+        $this->xmlRateParser->method('parse')->willReturn(new CbrRatesDto($this->date, []));
 
-        $supplier = new CbrRatesSupplier($this->cbrHttpClient, $this->xmlRateParser);
-        $result = $supplier->getDailyByDate($this->date);
-        $this->assertInstanceOf(CbrRatesDto::class, $result);
-
-        $codes = array_map(fn (CbrRateDto $r) => $r->code, $result->rates);
-        $this->assertContains('RUR', $codes);
+        $this->assertNull($this->supplier()->getDailyByDate($this->date));
     }
 }

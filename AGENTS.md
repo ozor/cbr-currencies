@@ -12,7 +12,8 @@
 - API flow: controller -> `CbrRatesValidator` -> `CbrRatesCalculator` -> `CachedRatesProvider` -> `CbrRatesSupplier` -> cbr.ru.
 - Responsibilities:
   - `RatesProviderInterface` — fetch a daily snapshot (`CbrRatesDto`) for a date;
-  - `RateFinder` (`src/Service/CbrRates/RateFinder.php`) — find a single `CbrRateDto` in a snapshot, throws `RateNotFoundException`;
+  - `RateFinder` (`src/Service/CbrRates/RateFinder.php`) — find a single `CbrRateDto` in a snapshot (the rouble is synthetic, see below);
+    a missing currency throws `RateNotFoundException` naming the code and the rates date, logged as `info` (a client error, not a failure);
   - `RatesCalendar` (`src/Domain/Calendar/RatesCalendar.php`) — "today" in the CBR time zone (`Europe/Moscow`, via `Psr\Clock\ClockInterface`),
     the available date range (`1992-07-01` … tomorrow) and whether the rates for a date are final (date before today).
 - CBR semantics the code relies on (checked against real cbr.ru answers):
@@ -40,7 +41,9 @@
 - Date range `1992-07-01` … tomorrow (Moscow time) is checked in `CbrRatesValidator` via `RatesCalendar` (depends on the current date,
   so it is not a static constraint); out of range -> `400` with `details.date`.
 - CBR request date format is `d/m/Y` (`CbrRates::RATE_CBR_DATE_FORMAT`); CBR response date `d.m.Y` is parsed in `CbrRatesDenormalizer` (`!d.m.Y`: midnight, no time of day).
-- Base currency default is `RUR` (`CbrRates::BASE_CURRENCY_CODE_DEFAULT`); `CbrRatesSupplier` appends a synthetic `RUR` rate with value `1.0000`.
+- Base currency default is `RUB` (`CbrRates::BASE_CURRENCY_CODE_DEFAULT`); the legacy code `RUR` (`CbrRates::LEGACY_BASE_CURRENCY_CODE`)
+  is an alias. CBR data has no rouble: `RateFinder` returns a synthetic `RUB` rate `1.0000` for both codes,
+  so snapshots (and the cache) hold only CBR data and the response always shows `RUB`.
 - `CbrRateDto` keeps CBR values as normalized dot-decimal strings: `value` (price of `nominal` units) and `vunitRate` (price of one unit).
 - Precision: calculations use `RateScale::INTERNAL` (8), output is rounded to `RateScale::DISPLAY` (4) only in `CbrRatesCalculator::property()`; response DTOs do not round.
 - Response shape (`CbrRateResponseDto::toArray()`):
@@ -58,7 +61,7 @@
   `previousRatesDate` — the same for `valuePrev`. Keep `date` as the requested date: it is part of the public contract.
 - API errors are normalized by `src/Exception/ExceptionHandler.php` (listener on `kernel.exception`):
   ```json
-  { "error": { "code": "rate_not_found", "message": "Rate not found.", "details": { "field": "msg" } } }
+  { "error": { "code": "rate_not_found", "message": "CBR has no rate for XYZ (rates in force from 2024-01-13).", "details": { "field": "msg" } } }
   ```
   `details` is present only for `ValidationException`.
 - HTTP status policy (`instanceof` mapping, **not** `getCode()`):
@@ -101,7 +104,7 @@ Each layer throws only its own category:
 ## Messaging and integration boundaries
 - RabbitMQ DSN: `MESSENGER_TRANSPORT_DSN` (`.env`); transports `async` and `failed` in `config/packages/messenger.yaml` (`failure_transport: failed`, retry 3x with backoff).
 - Only `WarmupRatesMessage` is routed (to `async`); there is no sync Messenger path.
-- HTTP client `cbr_rates.client` (`config/packages/framework.yaml`): base URI `https://www.cbr.ru` (TLS verified), retries on network errors / 429 / 500.
+- HTTP client `cbr_rates.client` (`config/packages/framework.yaml`): base URI `https://www.cbr.ru` (TLS verified), retries GET on network errors / 429 / 500 / 502 / 503 / 504.
 - Messenger handler logs go to the `messenger` Monolog channel (`config/packages/monolog.yaml`).
 - In the `test` env: `async` transport is `in-memory://`, cache adapter is `cache.adapter.filesystem` — tests need neither RabbitMQ nor Redis.
 
@@ -138,6 +141,8 @@ Lifecycle: **build -> run -> warmup**.
   `restart: always` restarts it.
 - **Warmup** (explicit, never on startup): `make warmup` (180 days) or `make warmup-days DAYS=30`,
   or `docker compose exec -u www-data app php bin/console app:cbr:warmup-rates [start-date] --days=N`. Every calendar day is warmed (weekends included).
+  The period ends on `start-date` (`Y-m-d`, today via `RatesCalendar` by default) and goes back `N` days;
+  an invalid or out-of-range `start-date` or a non-positive `--days` fails the command without dispatching anything.
 - **Makefile conventions**: console targets use `APP_EXEC = docker compose exec -u www-data app`
   (`warmup`, `warmup-days`, `test`, `messenger-stats`, `failed-show`, `failed-retry`).
   `cs-fix` runs as root because it rewrites source files owned by the host user; `cs-check`, `stan` and `shell` also run as root.

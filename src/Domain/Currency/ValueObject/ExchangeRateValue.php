@@ -20,6 +20,8 @@ final readonly class ExchangeRateValue
 
     /**
      * Creates a positive exchange rate value.
+     *
+     * @throws MathException
      */
     private function __construct(BigDecimal $value)
     {
@@ -127,6 +129,9 @@ final readonly class ExchangeRateValue
         return $this->value;
     }
 
+    /**
+     * @throws MathException
+     */
     public function equals(self $other): bool
     {
         return $this->value->isEqualTo($other->value);

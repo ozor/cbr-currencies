@@ -14,6 +14,7 @@ use App\Dto\CbrRates\CbrRateResponseDto;
 use App\Dto\CbrRates\CbrRateResponsePropertyDto;
 use App\Dto\CbrRates\CbrRatesDto;
 use App\Exception\CbrRates\RateNotFoundException;
+use Brick\Math\Exception\MathException;
 
 final readonly class CbrRatesCalculator implements CbrRatesCalculatorInterface
 {
@@ -25,7 +26,7 @@ final readonly class CbrRatesCalculator implements CbrRatesCalculatorInterface
     }
 
     /**
-     * @throws RateNotFoundException|\Brick\Math\Exception\MathException
+     * @throws RateNotFoundException|MathException|\DateInvalidOperationException
      */
     public function calculate(CbrRateRequestDto $requestDto): CbrRateResponseDto
     {

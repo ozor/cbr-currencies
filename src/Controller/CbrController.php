@@ -58,7 +58,7 @@ class CbrController extends AbstractController
 {
     #[Route('/rates/{date}/{code}', name: 'app_currency', methods: ['GET'])]
     #[OA\Get(
-        description: 'Rate of one unit of the currency in roubles (`RUR`) and its change against the previous CBR rates.',
+        description: 'Rate of one unit of the currency in roubles (`RUB`) and its change against the previous CBR rates.',
         summary: 'Currency rate in roubles',
     )]
     #[OA\Response(
@@ -82,7 +82,7 @@ class CbrController extends AbstractController
     )]
     #[OA\Parameter(
         name: 'baseCode',
-        description: 'ISO 4217 code of the base currency (`RUR` for roubles).',
+        description: 'ISO 4217 code of the base currency: `RUB` for roubles (the legacy code `RUR` is accepted as an alias).',
         in: 'path',
         required: true,
         schema: new OA\Schema(type: 'string', pattern: '^[A-Z]{3}$'),

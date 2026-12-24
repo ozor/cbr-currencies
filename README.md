@@ -198,11 +198,11 @@ HOST_UID=$(id -u) docker compose up -d
 |------------|-----------------------------------------------------|--------------|
 | `date`     | Rate date (`Y-m-d`), from 1992-07-01 to tomorrow    | `2024-01-15` |
 | `code`     | Three-letter currency code                          | `USD`, `EUR` |
-| `baseCode` | Base currency (optional, defaults to `RUR`)         | `EUR`        |
+| `baseCode` | Base currency (optional, defaults to `RUB`; the legacy code `RUR` is accepted as an alias) | `EUR` |
 
 ### GET /api/v1/cbr/rates/{date}/{code}
 
-Rate against `RUR`:
+Rate against the rouble (`RUB`):
 
 ```bash
 curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD
@@ -274,7 +274,7 @@ curl http://localhost:8090/api/v1/cbr/rates/2024-01-10/USD/EUR
 | HTTP | `error.code`           | When                                     |
 |------|------------------------|------------------------------------------|
 | 400  | `validation_error`     | Invalid date, date out of range (1992-07-01 to tomorrow) or invalid currency code (`details`) |
-| 404  | `rate_not_found`       | The CBR has no rate for the currency or no rate set for the date |
+| 404  | `rate_not_found`       | The CBR has no rate for the currency or no rate set for the date (the message names them) |
 | 404  | `not_found`            | Unknown route                            |
 | 405  | `method_not_allowed`   | Unsupported HTTP method (`Allow` header) |
 | 4xx  | `http_error`           | Other client errors                      |
@@ -298,6 +298,7 @@ NelmioApiDocBundle builds the description from `OpenApi\Attributes` attributes i
 ## Historical data warmup
 
 Warmup dispatches messages to RabbitMQ (one per calendar day, weekends included) without waiting for them to be processed.
+The period ends on `start-date` (today in Moscow time by default) and goes `--days` back.
 The worker takes messages from the queue and warms up the Redis cache asynchronously.
 
 ```bash
@@ -309,7 +310,7 @@ docker compose exec -u www-data app php bin/console app:cbr:warmup-rates --days=
 # Warmup for any number of days
 make warmup-days DAYS=30
 
-# Warmup from a given date
+# Warmup for 10 days up to a given date (2023-12-23 … 2024-01-01)
 docker compose exec -u www-data app php bin/console app:cbr:warmup-rates 2024-01-01 --days=10
 ```
 
